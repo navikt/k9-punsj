@@ -5,6 +5,7 @@ import no.nav.k9punsj.akjonspunkter.AksjonspunktService
 import no.nav.k9punsj.integrasjoner.dokarkiv.SafDtos
 import no.nav.k9punsj.integrasjoner.pdl.PdlService
 import no.nav.k9punsj.journalpost.JournalpostService
+import no.nav.k9punsj.journalpost.dto.JournalpostInfo
 import no.nav.k9punsj.openapi.OasFeil
 import no.nav.k9punsj.tilgangskontroll.azuregraph.IAzureGraphService
 import org.slf4j.Logger
@@ -62,6 +63,24 @@ internal class GosysService(
         }
 
         val aktørid = hentIdenter.identer[0].ident
+
+        if (personAvvikerFraJournalpost(journalpostInfo, oppgaveRequest.norskIdent, aktørid)) {
+            if (!oppgaveRequest.bekreftetAvvikendePerson) {
+                logger.warn(
+                    "Valgt person avviker fra bruker på journalposten, og avviket er ikke bekreftet.",
+                    StructuredArguments.keyValue("journalpost_id", oppgaveRequest.journalpostId)
+                )
+                return ServerResponse
+                    .status(HttpStatus.CONFLICT)
+                    .json()
+                    .bodyValueAndAwait("""{"type":"punsj://person-avviker-fra-journalpost"}""")
+            }
+            logger.info(
+                "Oppretter journalføringsoppgave på bekreftet avvikende person.",
+                StructuredArguments.keyValue("journalpost_id", oppgaveRequest.journalpostId)
+            )
+        }
+
         val (httpStatus, feil) = oppgaveGateway.opprettOppgave(
             aktørid = aktørid,
             joarnalpostId = oppgaveRequest.journalpostId,
@@ -94,6 +113,28 @@ internal class GosysService(
             .status(HttpStatus.OK)
             .contentType(MediaType.APPLICATION_JSON)
             .buildAndAwait()
+    }
+
+    private suspend fun personAvvikerFraJournalpost(
+        journalpostInfo: JournalpostInfo,
+        norskIdent: String,
+        aktørId: String
+    ): Boolean {
+        val journalpostIdent = journalpostInfo.norskIdent
+        val journalpostAktørId = journalpostInfo.aktørId
+
+        if (journalpostIdent == null && journalpostAktørId == null) return false
+        if (journalpostIdent == norskIdent || journalpostAktørId == aktørId) return false
+
+        // Samme person kan ha flere identer (f.eks. D-nummer og fødselsnummer), så vi sammenligner aktørId.
+        val aktørIdForJournalpostIdent = journalpostIdent?.let {
+            try {
+                pdlService.aktørIdFor(it)
+            } catch (e: IllegalStateException) {
+                null
+            }
+        }
+        return aktørIdForJournalpostIdent != aktørId
     }
 
     internal suspend fun hentGosysoppgave(oppgaveId: String): Triple<HttpStatusCode, String?, GetOppgaveResponse?> {

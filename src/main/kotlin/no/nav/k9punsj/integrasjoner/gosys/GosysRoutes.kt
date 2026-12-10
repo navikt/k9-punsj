@@ -6,6 +6,7 @@ import no.nav.k9punsj.RequestContext
 import no.nav.k9punsj.SaksbehandlerRoutes
 import no.nav.k9punsj.felles.IkkeTilgang
 import no.nav.k9punsj.tilgangskontroll.AuthenticationHandler
+import no.nav.k9punsj.tilgangskontroll.InnloggetUtils
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.http.HttpStatus
@@ -20,6 +21,7 @@ import org.springframework.web.reactive.function.server.buildAndAwait
 internal class GosysRoutes(
     private val authenticationHandler: AuthenticationHandler,
     private val gosysService: GosysService,
+    private val innlogget: InnloggetUtils,
 ) {
 
     internal object Urls {
@@ -43,6 +45,11 @@ internal class GosysRoutes(
             RequestContext(currentCoroutineContext(), request) {
                 val oppgaveRequest = request.mapOppgaveRequest()
 
+                innlogget.harInnloggetBrukerTilgangTilÅSendeInn(
+                    fnr = oppgaveRequest.norskIdent,
+                    url = Urls.OpprettJournalføringsoppgave
+                )?.let { return@RequestContext it }
+
                 return@RequestContext try {
                     gosysService.opprettJournalforingsOppgave(oppgaveRequest)
                 } catch (case: IkkeTilgang) {
@@ -59,5 +66,6 @@ internal class GosysRoutes(
         val norskIdent: String,
         val journalpostId: String,
         val gjelder: Gjelder = Gjelder.Annet,
+        val bekreftetAvvikendePerson: Boolean = false,
     )
 }
