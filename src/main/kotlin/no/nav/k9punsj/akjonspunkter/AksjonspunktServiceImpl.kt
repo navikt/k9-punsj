@@ -153,7 +153,7 @@ internal class AksjonspunktServiceImpl(
 
     override suspend fun settPåVentOgSendTilLos(journalpostId: String, identiteter: VentLosIdentiteter?) {
         val journalpost = journalpostService.hent(journalpostId)
-        val losAktørId = identiteter?.aktørId ?: journalpost.aktørId
+        val losAktørId = identiteter?.aktørId
         val barnIdent = identiteter?.pleietrengendeIdent
 
         val eksternId = journalpost.uuid

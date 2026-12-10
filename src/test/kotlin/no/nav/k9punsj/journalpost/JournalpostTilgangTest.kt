@@ -251,6 +251,7 @@ internal class SettPåVentTilgangTest {
         coEvery { pepClient.erSaksbehandler() } returns true
         coEvery { pepClient.harSendeInnTilgang(fnr, any()) } returns true
         coEvery { journalpostService.hentJournalpostInfo(journalpostId) } returns info(norskIdent = fnr)
+        coEvery { journalpostService.hent(journalpostId) } returns lokalJournalpost(null)
         coEvery { søknadService.hentSøknad(søknadId) } returns søknad(journalposter = listOf(journalpostId))
     }
 
@@ -364,6 +365,85 @@ internal class SettPåVentTilgangTest {
         coVerify(exactly = 0) { personService.finnPerson(any()) }
         coVerify(exactly = 1) { pepClient.harSendeInnTilgang(fnr, any()) }
         coVerify(exactly = 1) { aksjonspunktService.settPåVentOgSendTilLos(journalpostId, null) }
+    }
+
+    private fun lokalJournalpost(lokalAktørId: String?) = PunsjJournalpost(
+        uuid = UUID.randomUUID(),
+        journalpostId = journalpostId,
+        aktørId = lokalAktørId
+    )
+
+    private fun lokalAktørErAnnenPerson(): String {
+        val lokalAktørId = "7777777777777"
+        coEvery { journalpostService.hent(journalpostId) } returns lokalJournalpost(lokalAktørId)
+        coEvery { pdlService.identifikatorMedAktørId(lokalAktørId) } returns pdlResponse(annenSøkerFnr)
+        coEvery { pepClient.harSendeInnTilgang(annenSøkerFnr, any()) } returns true
+        return lokalAktørId
+    }
+
+    @Test
+    fun `lokal aktør som avviker fra SAF-bruker gir ok når saksbehandler har tilgang til begge uten søknadId`() {
+        val lokalAktørId = lokalAktørErAnnenPerson()
+
+        vent().expectStatus().isOk
+
+        coVerify(exactly = 1) { pepClient.harSendeInnTilgang(fnr, any()) }
+        coVerify(exactly = 1) { pepClient.harSendeInnTilgang(annenSøkerFnr, any()) }
+        coVerify(exactly = 1) { aksjonspunktService.settPåVentOgSendTilLos(journalpostId, VentLosIdentiteter(lokalAktørId, null)) }
+    }
+
+    @Test
+    fun `lokal aktør som avviker fra SAF-bruker gir ok når saksbehandler har tilgang til begge med ukjent søknadId`() {
+        val lokalAktørId = lokalAktørErAnnenPerson()
+        coEvery { søknadService.hentSøknad(søknadId) } returns null
+
+        vent(søknadId).expectStatus().isOk
+
+        coVerify(exactly = 1) { søknadService.hentSøknad(søknadId) }
+        coVerify(exactly = 1) { pepClient.harSendeInnTilgang(annenSøkerFnr, any()) }
+        coVerify(exactly = 1) { aksjonspunktService.settPåVentOgSendTilLos(journalpostId, VentLosIdentiteter(lokalAktørId, null)) }
+    }
+
+    @Test
+    fun `uten tilgang til lokal aktør gir 403 og ingen LOS-oppdatering uten søknadId`() {
+        lokalAktørErAnnenPerson()
+        coEvery { pepClient.harSendeInnTilgang(annenSøkerFnr, any()) } returns false
+
+        vent().expectStatus().isForbidden
+
+        verifyIngenEndring()
+    }
+
+    @Test
+    fun `uten tilgang til lokal aktør gir 403 og ingen LOS-oppdatering med ukjent søknadId`() {
+        lokalAktørErAnnenPerson()
+        coEvery { pepClient.harSendeInnTilgang(annenSøkerFnr, any()) } returns false
+        coEvery { søknadService.hentSøknad(søknadId) } returns null
+
+        vent(søknadId).expectStatus().isForbidden
+
+        verifyIngenEndring()
+    }
+
+    @Test
+    fun `lokal aktør som ikke kan slås opp gir 403 og ingen LOS-oppdatering`() {
+        coEvery { journalpostService.hent(journalpostId) } returns lokalJournalpost("7777777777777")
+        coEvery { pdlService.identifikatorMedAktørId("7777777777777") } returns null
+
+        vent().expectStatus().isForbidden
+
+        verifyIngenEndring()
+    }
+
+    @Test
+    fun `lokal aktør lik SAF-bruker sjekkes ikke på nytt`() {
+        coEvery { journalpostService.hent(journalpostId) } returns lokalJournalpost(aktørId)
+        coEvery { pdlService.identifikatorMedAktørId(aktørId) } returns pdlResponse(fnr)
+
+        vent().expectStatus().isOk
+
+        coVerify(exactly = 1) { pepClient.harSendeInnTilgang(fnr, any()) }
+        coVerify(exactly = 1) { aksjonspunktService.settPåVentOgSendTilLos(journalpostId, VentLosIdentiteter(aktørId, null)) }
     }
 
     @Test

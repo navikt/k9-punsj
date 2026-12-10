@@ -237,9 +237,7 @@ internal class JournalpostRoutes(
                 } ?: return@RequestContext ServerResponse.notFound().buildAndAwait()
 
                 val norskIdent = journalpostInfo.norskIdent
-                    ?: journalpostInfo.aktørId?.let {
-                        pdlService.identifikatorMedAktørId(it)?.identPdl?.data?.hentIdenter?.identer?.firstOrNull()?.ident
-                    }
+                    ?: journalpostInfo.aktørId?.let { fnrForAktørId(it) }
                     ?: return@RequestContext ServerResponse
                         .status(HttpStatus.FORBIDDEN)
                         .bodyValueAndAwait("Journalposten har ingen identifisert bruker. Kan ikke avgjøre tilgang.")
@@ -256,7 +254,21 @@ internal class JournalpostRoutes(
                         .bodyValueAndAwait("Søknaden tilhører ikke journalposten.")
                 }
 
-                val identiteter = søknad?.let {
+                val identiteter = if (søknad == null) {
+                    journalpostService.hent(journalpost).aktørId?.let { lokalAktørId ->
+                        val lokalIdent = fnrForAktørId(lokalAktørId)
+                            ?: return@RequestContext ServerResponse
+                                .status(HttpStatus.FORBIDDEN)
+                                .bodyValueAndAwait("Kan ikke avgjøre tilgang til personen på journalposten i punsj.")
+                        if (lokalIdent != norskIdent) {
+                            innlogget.harInnloggetBrukerTilgangTilÅSendeInn(
+                                fnr = lokalIdent,
+                                url = Urls.SettPåVent
+                            )?.let { response -> return@RequestContext response }
+                        }
+                        VentLosIdentiteter(aktørId = lokalAktørId, pleietrengendeIdent = null)
+                    }
+                } else søknad.let {
                     val søker = runCatching { personService.finnPerson(it.søkerId) }.getOrNull()
                         ?: return@RequestContext ServerResponse
                             .status(HttpStatus.FORBIDDEN)
@@ -559,6 +571,9 @@ internal class JournalpostRoutes(
     private fun SøknadEntitet.erKnyttetTil(journalpostId: String): Boolean = journalposter
         ?.let { runCatching { objectMapper().convertValue<JournalposterDto>(it).journalposter }.getOrNull() }
         ?.contains(journalpostId) == true
+
+    private suspend fun fnrForAktørId(aktørId: String): String? =
+        pdlService.identifikatorMedAktørId(aktørId)?.identPdl?.data?.hentIdenter?.identer?.firstOrNull()?.ident
 
     private fun SøknadEntitet.pleietrengendeIdent(): String? = søknad?.let {
         runCatching { objectMapper().convertValue<PleiepengerSyktBarnSøknadDto>(it).barn?.norskIdent }.getOrNull()
