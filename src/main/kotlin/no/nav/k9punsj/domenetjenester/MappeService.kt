@@ -22,6 +22,8 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 import java.util.UUID
 
+internal class PsbUtkastEndretException : RuntimeException()
+
 @Service
 internal class MappeService(
     private val mappeRepository: MappeRepository,
@@ -341,15 +343,18 @@ internal class MappeService(
     }
 
     suspend fun utfyllendeInnsendingPsb(
+        søknadEntitet: SøknadEntitet,
         pleiepengerSøknadDto: PleiepengerSyktBarnSøknadDto,
         saksbehandler: String,
     ): Pair<SøknadEntitet, PleiepengerSyktBarnSøknadDto>? {
-        val søknadEntitet = soknadService.hentSøknad(pleiepengerSøknadDto.soeknadId)!!
         return if (søknadEntitet.sendtInn.not()) {
-            val journalposter = leggTilJournalpost(pleiepengerSøknadDto.journalposter, søknadEntitet.journalposter)
+            val journalposterSnapshot = søknadEntitet.journalposter?.let { objectMapper().convertValue<JsonB>(it) }
+            val journalposter = leggTilJournalpost(pleiepengerSøknadDto.journalposter, journalposterSnapshot)
             val søknadJson = objectMapper().convertValue<JsonB>(pleiepengerSøknadDto)
             val oppdatertSøknad = søknadEntitet.copy(søknad = søknadJson, journalposter = journalposter, endret_av = saksbehandler)
-            soknadService.oppdaterSøknad(oppdatertSøknad)
+            if (!soknadService.oppdaterPsbUtkast(søknadEntitet, oppdatertSøknad)) {
+                throw PsbUtkastEndretException()
+            }
 
             val nySøknad = pleiepengerSøknadDto.copy(
                 journalposter = journalposter.values.toList()
