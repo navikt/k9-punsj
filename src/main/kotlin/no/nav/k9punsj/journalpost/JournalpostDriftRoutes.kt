@@ -124,6 +124,11 @@ internal class JournalpostDriftRoutes(
 
         POST("/api${Urls.LukkJournalposterDebugg}") { request ->
             RequestContext(currentCoroutineContext(), request) {
+                if (!currentCoroutineContext().idToken().harGruppe(driftGruppeId)) {
+                    return@RequestContext ServerResponse
+                        .status(HttpStatus.FORBIDDEN)
+                        .bodyValueAndAwait("Kun drift har lov til å lukke journalposter på denne måten.")
+                }
                 val journalpostIder = request.journalpostIder().journalpostIder.toSet()
 
                 val punsjJper = journalpostService.hentHvisJournalpostMedIder(journalpostIder.toList())
@@ -315,6 +320,11 @@ internal class JournalpostDriftRoutes(
 
         GET("/api${Urls.LukkLosOppgave}") { request ->
             RequestContext(currentCoroutineContext(), request) {
+                if (!currentCoroutineContext().idToken().harGruppe(driftGruppeId)) {
+                    return@RequestContext ServerResponse
+                        .status(HttpStatus.FORBIDDEN)
+                        .bodyValueAndAwait("Kun drift har lov til å lukke los-oppgaver på denne måten.")
+                }
                 val journalpostId = request.journalpostId()
 
                 val journalpost = journalpostService.hentHvisJournalpostMedId(journalpostId)

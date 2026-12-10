@@ -3,6 +3,7 @@ package no.nav.k9punsj.journalpost
 import io.mockk.clearMocks
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
 import no.nav.k9punsj.akjonspunkter.AksjonspunktRepository
 import no.nav.k9punsj.akjonspunkter.AksjonspunktService
@@ -13,6 +14,7 @@ import no.nav.k9punsj.felles.IkkeTilgang
 import no.nav.k9punsj.felles.dto.Person
 import no.nav.k9punsj.felles.dto.SøknadEntitet
 import no.nav.k9punsj.integrasjoner.dokarkiv.DokarkivGateway
+import no.nav.k9punsj.integrasjoner.dokarkiv.SafDtos
 import no.nav.k9punsj.integrasjoner.gosys.GosysService
 import no.nav.k9punsj.integrasjoner.k9sak.K9SakService
 import no.nav.k9punsj.integrasjoner.pdl.IdentPdl
@@ -59,13 +61,15 @@ internal class JournalpostDriftTilgangTest {
     private val journalpostService = mockk<JournalpostService>()
     private val aksjonspunktService = mockk<AksjonspunktService>(relaxed = true)
     private val azureGraphService = mockk<IAzureGraphService>()
+    private val aksjonspunktRepository = mockk<AksjonspunktRepository>()
+    private val safJournalpost = mockk<SafDtos.Journalpost>()
 
     private fun client(driftGruppeId: String? = DRIFT_GRUPPE): WebTestClient {
         val routes = JournalpostDriftRoutes(
             authenticationHandler = passthroughAuthenticationHandler(),
             journalpostService = journalpostService,
             aksjonspunktService = aksjonspunktService,
-            aksjonspunktRepository = mockk<AksjonspunktRepository>(),
+            aksjonspunktRepository = aksjonspunktRepository,
             dokarkivGateway = mockk<DokarkivGateway>(),
             azureGraphService = azureGraphService,
             driftGruppeId = driftGruppeId,
@@ -75,7 +79,15 @@ internal class JournalpostDriftTilgangTest {
 
     @BeforeEach
     fun setUp() {
+        clearMocks(journalpostService, aksjonspunktService, azureGraphService, aksjonspunktRepository, safJournalpost)
         coEvery { azureGraphService.hentEnhetForInnloggetBruker() } returns "4403"
+        coEvery { journalpostService.hentHvisJournalpostMedIder(listOf(journalpostId)) } returns mapOf(punsjJournalpost() to false)
+        coEvery { journalpostService.hentSafJournalPost(journalpostId) } returns safJournalpost
+        every { safJournalpost.journalstatus } returns "FERDIGSTILT"
+        every { safJournalpost.erFerdigstilt } returns true
+        coEvery { journalpostService.settAlleTilFerdigBehandlet(any()) } returns Unit
+        coEvery { aksjonspunktService.settUtførtPåAltSendLukkOppgaveTilK9Los(any<Collection<String>>(), any(), any()) } returns Unit
+        coEvery { aksjonspunktRepository.hentAlleAksjonspunkter(journalpostId) } returns emptyList()
         coEvery { journalpostService.hentHvisJournalpostMedId(journalpostId) } returns punsjJournalpost()
         coEvery { journalpostService.kanSendeInn(listOf(journalpostId)) } returns true
         coEvery { journalpostService.settTilFerdig(any(), any(), any(), any(), any()) } returns (HttpStatus.OK to null)
@@ -115,6 +127,85 @@ internal class JournalpostDriftTilgangTest {
         lukk(client(driftGruppeId = null), tokenMedGrupper(DRIFT_GRUPPE)).expectStatus().isForbidden
 
         verifyIngenEndring()
+    }
+
+    private fun lukkBulk(client: WebTestClient, authorization: String) = client.post()
+        .uri("/api/journalpost/lukkDebugg")
+        .header("Authorization", authorization)
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue("""{"journalpostIder":["$journalpostId"]}""")
+        .exchange()
+
+    private fun lukkLosOppgave(client: WebTestClient, authorization: String) = client.get()
+        .uri("/api/journalpost/lukk/losoppgave/$journalpostId")
+        .header("Authorization", authorization)
+        .accept(MediaType.APPLICATION_JSON)
+        .exchange()
+
+    private fun verifyIngenTilstandsendringEllerLosOppdatering() {
+        coVerify(exactly = 0) { journalpostService.settAlleTilFerdigBehandlet(any()) }
+        coVerify(exactly = 0) { journalpostService.settTilFerdig(any(), any(), any(), any(), any()) }
+        coVerify(exactly = 0) { aksjonspunktService.settUtførtPåAltSendLukkOppgaveTilK9Los(any<Collection<String>>(), any(), any()) }
+        coVerify(exactly = 0) { aksjonspunktService.settUtførtPåAltSendLukkOppgaveTilK9Los(any<String>(), any(), any()) }
+        coVerify(exactly = 0) { journalpostService.hentHvisJournalpostMedIder(any()) }
+        coVerify(exactly = 0) { journalpostService.hentHvisJournalpostMedId(any()) }
+        coVerify(exactly = 0) { journalpostService.hentSafJournalPost(any()) }
+        coVerify(exactly = 0) { aksjonspunktRepository.hentAlleAksjonspunkter(any()) }
+    }
+
+    @Test
+    fun `drift kan lukke journalposter samlet`() {
+        lukkBulk(client(), tokenMedGrupper(ANNEN_GRUPPE, DRIFT_GRUPPE)).expectStatus().isOk
+
+        coVerify(exactly = 1) { aksjonspunktService.settUtførtPåAltSendLukkOppgaveTilK9Los(setOf(journalpostId), false, null) }
+        coVerify(exactly = 1) { journalpostService.settAlleTilFerdigBehandlet(listOf(journalpostId)) }
+    }
+
+    @Test
+    fun `samlet lukking beholder SAF-statussjekken for drift`() {
+        every { safJournalpost.journalstatus } returns "MOTTATT"
+
+        lukkBulk(client(), tokenMedGrupper(DRIFT_GRUPPE)).expectStatus().isBadRequest
+
+        coVerify(exactly = 0) { journalpostService.settAlleTilFerdigBehandlet(any()) }
+        coVerify(exactly = 0) { aksjonspunktService.settUtførtPåAltSendLukkOppgaveTilK9Los(any<Collection<String>>(), any(), any()) }
+    }
+
+    @Test
+    fun `samlet lukking uten driftgruppe gir 403 og ingenting endres`() {
+        lukkBulk(client(), tokenMedGrupper(ANNEN_GRUPPE)).expectStatus().isForbidden
+        lukkBulk(client(driftGruppeId = ""), tokenMedGrupper(DRIFT_GRUPPE, "")).expectStatus().isForbidden
+        lukkBulk(client(driftGruppeId = null), tokenMedGrupper(DRIFT_GRUPPE)).expectStatus().isForbidden
+
+        verifyIngenTilstandsendringEllerLosOppdatering()
+    }
+
+    @Test
+    fun `drift kan lukke los-oppgave`() {
+        every { safJournalpost.erFerdigstilt } returns true
+        coEvery { journalpostService.kanSendeInn(listOf(journalpostId)) } returns false
+
+        lukkLosOppgave(client(), tokenMedGrupper(ANNEN_GRUPPE, DRIFT_GRUPPE)).expectStatus().isOk
+
+        coVerify(exactly = 1) { aksjonspunktService.settUtførtPåAltSendLukkOppgaveTilK9Los(journalpostId, true, null) }
+    }
+
+    @Test
+    fun `lukking av los-oppgave beholder SAF-statussjekken for drift`() {
+        every { safJournalpost.erFerdigstilt } returns false
+
+        lukkLosOppgave(client(), tokenMedGrupper(DRIFT_GRUPPE)).expectStatus().isBadRequest
+
+        coVerify(exactly = 0) { aksjonspunktService.settUtførtPåAltSendLukkOppgaveTilK9Los(any<String>(), any(), any()) }
+    }
+
+    @Test
+    fun `lukking av los-oppgave uten driftgruppe gir 403 og ingenting endres`() {
+        lukkLosOppgave(client(), tokenMedGrupper(ANNEN_GRUPPE)).expectStatus().isForbidden
+        lukkLosOppgave(client(driftGruppeId = ""), tokenMedGrupper(DRIFT_GRUPPE, "")).expectStatus().isForbidden
+        lukkLosOppgave(client(driftGruppeId = null), tokenMedGrupper(DRIFT_GRUPPE)).expectStatus().isForbidden
+
+        verifyIngenTilstandsendringEllerLosOppdatering()
     }
 }
 
