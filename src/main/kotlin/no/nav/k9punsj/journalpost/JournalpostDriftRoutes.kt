@@ -6,6 +6,7 @@ import net.logstash.logback.argument.StructuredArguments.keyValue
 import no.nav.k9punsj.RequestContext
 import no.nav.k9punsj.SaksbehandlerRoutes
 import no.nav.k9punsj.akjonspunkter.AksjonspunktRepository
+import no.nav.k9punsj.idToken
 import no.nav.k9punsj.akjonspunkter.AksjonspunktService
 import no.nav.k9punsj.felles.IkkeStøttetJournalpost
 import no.nav.k9punsj.felles.IkkeTilgang
@@ -16,6 +17,7 @@ import no.nav.k9punsj.tilgangskontroll.AuthenticationHandler
 import no.nav.k9punsj.tilgangskontroll.azuregraph.IAzureGraphService
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
+import org.springframework.beans.factory.annotation.Value
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.http.HttpStatus
@@ -30,6 +32,7 @@ internal class JournalpostDriftRoutes(
     private val aksjonspunktRepository: AksjonspunktRepository,
     private val dokarkivGateway: DokarkivGateway,
     private val azureGraphService: IAzureGraphService,
+    @Value("\${BRUKER_GRUPPE_ID_DRIFT:}") private val driftGruppeId: String?,
 ) {
 
     private companion object {
@@ -77,6 +80,11 @@ internal class JournalpostDriftRoutes(
 
         GET("/api${Urls.LukkJournalpostDebugg}") { request ->
             RequestContext(currentCoroutineContext(), request) {
+                if (!currentCoroutineContext().idToken().harGruppe(driftGruppeId)) {
+                    return@RequestContext ServerResponse
+                        .status(HttpStatus.FORBIDDEN)
+                        .bodyValueAndAwait("Kun drift har lov til å lukke journalposter på denne måten.")
+                }
                 val journalpostId = request.journalpostId()
                 val enhet = azureGraphService.hentEnhetForInnloggetBruker().trimIndent().take(4)
 

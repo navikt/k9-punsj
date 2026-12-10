@@ -21,6 +21,7 @@ data class IdToken(
     override fun harHistoriskTilgang(): Boolean = System.getenv("BRUKER_GRUPPE_ID_HISTORISK_SAK")?.let { gruppeId ->
         jwt.groups.any { s -> s == gruppeId }
     } ?: false
+    fun harGruppe(gruppeId: String?): Boolean = !gruppeId.isNullOrBlank() && jwt.groups.contains(gruppeId)
     override fun getNavIdent(): String = jwt.NAVident
     override fun getName(): String = jwt.name ?: jwt.NAVident
 }
