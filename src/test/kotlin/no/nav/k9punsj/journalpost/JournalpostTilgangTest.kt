@@ -1,13 +1,29 @@
 package no.nav.k9punsj.journalpost
 
+import io.mockk.clearMocks
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
 import no.nav.k9punsj.akjonspunkter.AksjonspunktRepository
 import no.nav.k9punsj.akjonspunkter.AksjonspunktService
+import no.nav.k9punsj.akjonspunkter.VentLosIdentiteter
+import no.nav.k9punsj.domenetjenester.PersonService
+import no.nav.k9punsj.domenetjenester.SoknadService
+import no.nav.k9punsj.felles.IkkeTilgang
+import no.nav.k9punsj.felles.dto.Person
+import no.nav.k9punsj.felles.dto.SøknadEntitet
 import no.nav.k9punsj.integrasjoner.dokarkiv.DokarkivGateway
+import no.nav.k9punsj.integrasjoner.gosys.GosysService
+import no.nav.k9punsj.integrasjoner.k9sak.K9SakService
+import no.nav.k9punsj.integrasjoner.pdl.IdentPdl
+import no.nav.k9punsj.integrasjoner.pdl.PdlResponse
+import no.nav.k9punsj.integrasjoner.pdl.PdlService
+import no.nav.k9punsj.journalpost.dto.JournalpostInfo
 import no.nav.k9punsj.journalpost.dto.PunsjJournalpost
+import no.nav.k9punsj.sak.SakService
 import no.nav.k9punsj.tilgangskontroll.AuthenticationHandler
+import no.nav.k9punsj.tilgangskontroll.InnloggetUtils
+import no.nav.k9punsj.tilgangskontroll.abac.IPepClient
 import no.nav.k9punsj.tilgangskontroll.azuregraph.IAzureGraphService
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -16,6 +32,7 @@ import org.springframework.http.MediaType
 import org.springframework.test.web.reactive.server.WebTestClient
 import org.springframework.web.reactive.function.server.ServerRequest
 import org.springframework.web.reactive.function.server.ServerResponse
+import java.time.LocalDateTime
 import java.util.Base64
 import java.util.UUID
 
@@ -101,6 +118,302 @@ internal class JournalpostDriftTilgangTest {
     }
 }
 
+internal class SettPåVentTilgangTest {
+    private val journalpostId = "5678"
+    private val søknadId = "11111111-1111-1111-1111-111111111111"
+    private val fnr = "11111111111"
+    private val aktørId = "2222222222222"
+
+    private val journalpostService = mockk<JournalpostService>()
+    private val aksjonspunktService = mockk<AksjonspunktService>(relaxed = true)
+    private val pdlService = mockk<PdlService>()
+    private val søknadService = mockk<SoknadService>()
+    private val pepClient = mockk<IPepClient>()
+    private val personService = mockk<PersonService>()
+    private val annenSøkerFnr = "33333333333"
+    private val barnFnr = "44444444444"
+
+    private fun client(): WebTestClient {
+        val routes = JournalpostRoutes(
+            authenticationHandler = passthroughAuthenticationHandler(),
+            journalpostService = journalpostService,
+            journalpostkopieringService = mockk<JournalpostkopieringService>(),
+            pdlService = pdlService,
+            personService = personService,
+            søknadService = søknadService,
+            aksjonspunktService = aksjonspunktService,
+            pepClient = pepClient,
+            gosysService = mockk<GosysService>(),
+            sakService = mockk<SakService>(),
+            k9SakService = mockk<K9SakService>(),
+            azureGraphService = mockk<IAzureGraphService>(),
+            innlogget = InnloggetUtils(pepClient),
+            ferdigstillGosysoppgaveEnabled = false,
+        )
+        return WebTestClient.bindToRouterFunction(routes.JournalpostRoutes()).build()
+    }
+
+    @BeforeEach
+    fun setUp() {
+        clearMocks(journalpostService, aksjonspunktService, pdlService, søknadService, pepClient, personService)
+        coEvery { personService.finnPerson("person-1") } returns Person("person-1", fnr, aktørId)
+        coEvery { pepClient.erSaksbehandler() } returns true
+        coEvery { pepClient.harSendeInnTilgang(fnr, any()) } returns true
+        coEvery { journalpostService.hentJournalpostInfo(journalpostId) } returns info(norskIdent = fnr)
+        coEvery { søknadService.hentSøknad(søknadId) } returns søknad(journalposter = listOf(journalpostId))
+    }
+
+    private fun vent(søknadId: String? = null) = client().post()
+        .uri("/api/journalpost/vent/$journalpostId")
+        .header("Authorization", tokenMedGrupper(ANNEN_GRUPPE))
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue(if (søknadId == null) """{}""" else """{"soeknadId":"$søknadId"}""")
+        .exchange()
+
+    private fun verifyIngenEndring() {
+        coVerify(exactly = 0) { aksjonspunktService.settPåVentOgSendTilLos(any(), any()) }
+    }
+
+    @Test
+    fun `saksbehandler med tilgang kan sette på vent`() {
+        vent().expectStatus().isOk
+
+        coVerify(exactly = 1) { aksjonspunktService.settPåVentOgSendTilLos(journalpostId, null) }
+    }
+
+    @Test
+    fun `saksbehandler med tilgang kan sette på vent med tilhørende søknad`() {
+        vent(søknadId).expectStatus().isOk
+
+        coVerify(exactly = 1) { aksjonspunktService.settPåVentOgSendTilLos(journalpostId, VentLosIdentiteter(aktørId, null)) }
+        coVerify(exactly = 1) { søknadService.hentSøknad(søknadId) }
+        coVerify(exactly = 1) { personService.finnPerson("person-1") }
+    }
+
+    @Test
+    fun `søker i søknaden kan avvike fra journalpostens bruker når saksbehandler har tilgang til begge`() {
+        coEvery { søknadService.hentSøknad(søknadId) } returns søknad(søkerId = "person-2", journalposter = listOf(journalpostId))
+        coEvery { personService.finnPerson("person-2") } returns Person("person-2", annenSøkerFnr, "5555555555555")
+        coEvery { pepClient.harSendeInnTilgang(annenSøkerFnr, any()) } returns true
+
+        vent(søknadId).expectStatus().isOk
+
+        coVerify(exactly = 1) { pepClient.harSendeInnTilgang(fnr, any()) }
+        coVerify(exactly = 1) { pepClient.harSendeInnTilgang(annenSøkerFnr, any()) }
+        coVerify(exactly = 1) {
+            aksjonspunktService.settPåVentOgSendTilLos(journalpostId, VentLosIdentiteter("5555555555555", null))
+        }
+    }
+
+    @Test
+    fun `uten tilgang til søker i søknaden får 403 og ingenting endres`() {
+        coEvery { søknadService.hentSøknad(søknadId) } returns søknad(søkerId = "person-2", journalposter = listOf(journalpostId))
+        coEvery { personService.finnPerson("person-2") } returns Person("person-2", annenSøkerFnr, "5555555555555")
+        coEvery { pepClient.harSendeInnTilgang(annenSøkerFnr, any()) } returns false
+
+        vent(søknadId).expectStatus().isForbidden
+
+        verifyIngenEndring()
+    }
+
+    @Test
+    fun `uten tilgang til barn i søknaden får 403 og ingenting endres`() {
+        coEvery { søknadService.hentSøknad(søknadId) } returns søknad(
+            journalposter = listOf(journalpostId),
+            søknadInnhold = søknadMedBarn(barnFnr)
+        )
+        coEvery { pepClient.harSendeInnTilgang(barnFnr, any()) } returns false
+
+        vent(søknadId).expectStatus().isForbidden
+
+        verifyIngenEndring()
+    }
+
+    @Test
+    fun `barnId på søknaden sjekkes ikke og brukes ikke i LOS-identitetene`() {
+        coEvery { søknadService.hentSøknad(søknadId) } returns søknad(journalposter = listOf(journalpostId), barnId = "person-3")
+
+        vent(søknadId).expectStatus().isOk
+
+        coVerify(exactly = 0) { personService.finnPerson("person-3") }
+        coVerify(exactly = 1) { aksjonspunktService.settPåVentOgSendTilLos(journalpostId, VentLosIdentiteter(aktørId, null)) }
+    }
+
+    @Test
+    fun `tilgang til søker og barn i søknaden gir ok`() {
+        coEvery { søknadService.hentSøknad(søknadId) } returns søknad(
+            journalposter = listOf(journalpostId),
+            søknadInnhold = søknadMedBarn(barnFnr)
+        )
+        coEvery { pepClient.harSendeInnTilgang(barnFnr, any()) } returns true
+
+        vent(søknadId).expectStatus().isOk
+
+        coVerify(exactly = 1) { pepClient.harSendeInnTilgang(barnFnr, any()) }
+        coVerify(exactly = 1) { aksjonspunktService.settPåVentOgSendTilLos(journalpostId, VentLosIdentiteter(aktørId, barnFnr)) }
+    }
+
+    @Test
+    fun `søker i søknaden som ikke kan slås opp gir 403 og ingenting endres`() {
+        coEvery { søknadService.hentSøknad(søknadId) } returns søknad(søkerId = "person-9", journalposter = listOf(journalpostId))
+        coEvery { personService.finnPerson("person-9") } throws NullPointerException()
+
+        vent(søknadId).expectStatus().isForbidden
+
+        verifyIngenEndring()
+    }
+
+    @Test
+    fun `oppgitt søknad som ikke finnes setter på vent uten søknad og slår ikke opp på nytt`() {
+        coEvery { søknadService.hentSøknad(søknadId) } returns null
+
+        vent(søknadId).expectStatus().isOk
+
+        coVerify(exactly = 1) { søknadService.hentSøknad(søknadId) }
+        coVerify(exactly = 0) { personService.finnPerson(any()) }
+        coVerify(exactly = 1) { pepClient.harSendeInnTilgang(fnr, any()) }
+        coVerify(exactly = 1) { aksjonspunktService.settPåVentOgSendTilLos(journalpostId, null) }
+    }
+
+    @Test
+    fun `uten saksbehandlerrolle får 403 og ingenting endres`() {
+        coEvery { pepClient.erSaksbehandler() } returns false
+
+        vent().expectStatus().isForbidden
+
+        verifyIngenEndring()
+        coVerify(exactly = 0) { journalpostService.hentJournalpostInfo(any()) }
+    }
+
+    @Test
+    fun `uten tilgang til journalpostens bruker får 403 og ingenting endres`() {
+        coEvery { pepClient.harSendeInnTilgang(fnr, any()) } returns false
+
+        vent().expectStatus().isForbidden
+
+        verifyIngenEndring()
+    }
+
+    @Test
+    fun `SAF nekter tilgang gir 403 og ingenting endres`() {
+        coEvery { journalpostService.hentJournalpostInfo(journalpostId) } throws IkkeTilgang("nei")
+
+        vent().expectStatus().isForbidden
+
+        verifyIngenEndring()
+    }
+
+    @Test
+    fun `journalpost som ikke finnes gir 404 og ingenting endres`() {
+        coEvery { journalpostService.hentJournalpostInfo(journalpostId) } returns null
+
+        vent().expectStatus().isNotFound
+
+        verifyIngenEndring()
+    }
+
+    @Test
+    fun `søknad som tilhører en annen journalpost gir 403 og ingenting endres`() {
+        coEvery { søknadService.hentSøknad(søknadId) } returns søknad(journalposter = listOf("9999"))
+
+        vent(søknadId).expectStatus().isForbidden
+
+        verifyIngenEndring()
+    }
+
+    @Test
+    fun `søknad uten journalposter gir 403 og ingenting endres`() {
+        coEvery { søknadService.hentSøknad(søknadId) } returns søknad(journalposter = null)
+
+        vent(søknadId).expectStatus().isForbidden
+
+        verifyIngenEndring()
+    }
+
+    @Test
+    fun `journalpost med kun aktørId slås opp i PDL og tilgang sjekkes mot fnr`() {
+        coEvery { journalpostService.hentJournalpostInfo(journalpostId) } returns info(aktørId = aktørId)
+        coEvery { pdlService.identifikatorMedAktørId(aktørId) } returns pdlResponse(fnr)
+
+        vent().expectStatus().isOk
+
+        coVerify(exactly = 1) { pepClient.harSendeInnTilgang(fnr, any()) }
+        coVerify(exactly = 1) { aksjonspunktService.settPåVentOgSendTilLos(journalpostId, null) }
+    }
+
+    @Test
+    fun `journalpost med kun aktørId nektes når saksbehandler mangler tilgang til fnr`() {
+        coEvery { journalpostService.hentJournalpostInfo(journalpostId) } returns info(aktørId = aktørId)
+        coEvery { pdlService.identifikatorMedAktørId(aktørId) } returns pdlResponse(fnr)
+        coEvery { pepClient.harSendeInnTilgang(fnr, any()) } returns false
+
+        vent().expectStatus().isForbidden
+
+        verifyIngenEndring()
+    }
+
+    @Test
+    fun `journalpost uten identifisert bruker nektes (fail closed)`() {
+        coEvery { journalpostService.hentJournalpostInfo(journalpostId) } returns info()
+
+        vent().expectStatus().isForbidden
+
+        verifyIngenEndring()
+        coVerify(exactly = 0) { pepClient.harSendeInnTilgang(any<String>(), any()) }
+    }
+
+    @Test
+    fun `aktørId som ikke kan slås opp i PDL nektes (fail closed)`() {
+        coEvery { journalpostService.hentJournalpostInfo(journalpostId) } returns info(aktørId = aktørId)
+        coEvery { pdlService.identifikatorMedAktørId(aktørId) } returns null
+
+        vent().expectStatus().isForbidden
+
+        verifyIngenEndring()
+    }
+
+    private fun info(norskIdent: String? = null, aktørId: String? = null) = JournalpostInfo(
+        journalpostId = journalpostId,
+        norskIdent = norskIdent,
+        aktørId = aktørId,
+        dokumenter = emptyList(),
+        mottattDato = LocalDateTime.now(),
+        erInngående = true,
+        journalpostStatus = "MOTTATT",
+        journalpostType = "I"
+    )
+
+    private fun søknad(
+        søkerId: String = "person-1",
+        journalposter: List<String>?,
+        barnId: String? = null,
+        søknadInnhold: MutableMap<String, Any?>? = null
+    ) = SøknadEntitet(
+        søknadId = søknadId,
+        bunkeId = "bunke",
+        søkerId = søkerId,
+        barnId = barnId,
+        søknad = søknadInnhold,
+        journalposter = journalposter?.let { mutableMapOf("journalposter" to it) }
+    )
+
+    private fun søknadMedBarn(barnIdent: String): MutableMap<String, Any?> = mutableMapOf(
+        "soeknadId" to søknadId,
+        "harInfoSomIkkeKanPunsjes" to false,
+        "harMedisinskeOpplysninger" to false,
+        "barn" to mapOf("norskIdent" to barnIdent)
+    )
+
+    private fun pdlResponse(ident: String) = PdlResponse(
+        ikkeTilgang = false,
+        identPdl = IdentPdl(
+            data = IdentPdl.Data(
+                IdentPdl.Data.HentIdenter(listOf(IdentPdl.Data.HentIdenter.Identer("FOLKEREGISTERIDENT", false, ident)))
+            ),
+            errors = null
+        )
+    )
+}
 
 private fun punsjJournalpost() = PunsjJournalpost(
     uuid = UUID.randomUUID(),

@@ -8,8 +8,14 @@ import no.nav.k9.sak.typer.Saksnummer
 import no.nav.k9punsj.RequestContext
 import no.nav.k9punsj.SaksbehandlerRoutes
 import no.nav.k9punsj.akjonspunkter.AksjonspunktService
+import com.fasterxml.jackson.module.kotlin.convertValue
 import no.nav.k9punsj.domenetjenester.PersonService
+import no.nav.k9punsj.domenetjenester.SoknadService
 import no.nav.k9punsj.felles.*
+import no.nav.k9punsj.felles.dto.JournalposterDto
+import no.nav.k9punsj.akjonspunkter.VentLosIdentiteter
+import no.nav.k9punsj.felles.dto.SøknadEntitet
+import no.nav.k9punsj.pleiepengersyktbarn.PleiepengerSyktBarnSøknadDto
 import no.nav.k9punsj.felles.Identitetsnummer.Companion.somIdentitetsnummer
 import no.nav.k9punsj.felles.JournalpostId.Companion.somJournalpostId
 import no.nav.k9punsj.fordel.K9FordelType
@@ -30,6 +36,7 @@ import no.nav.k9punsj.tilgangskontroll.InnloggetUtils
 import no.nav.k9punsj.tilgangskontroll.abac.IPepClient
 import no.nav.k9punsj.tilgangskontroll.azuregraph.IAzureGraphService
 import no.nav.k9punsj.utils.ServerRequestUtils.hentNorskIdentHeader
+import no.nav.k9punsj.utils.objectMapper
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
@@ -51,6 +58,7 @@ internal class JournalpostRoutes(
     private val journalpostkopieringService: JournalpostkopieringService,
     private val pdlService: PdlService,
     private val personService: PersonService,
+    private val søknadService: SoknadService,
     private val aksjonspunktService: AksjonspunktService,
     private val pepClient: IPepClient,
     private val gosysService: GosysService,
@@ -213,9 +221,57 @@ internal class JournalpostRoutes(
 
         POST("/api${Urls.SettPåVent}") { request ->
             RequestContext(currentCoroutineContext(), request) {
+                if (!pepClient.erSaksbehandler()) {
+                    return@RequestContext ServerResponse
+                        .status(HttpStatus.FORBIDDEN)
+                        .bodyValueAndAwait("Kun saksbehandler har lov til å sette journalpost på vent.")
+                }
+
                 val journalpost = request.journalpostId()
                 val dto = kotlin.runCatching { request.søknadId() }.getOrDefault(SettPåVentDto(null))
-                aksjonspunktService.settPåVentOgSendTilLos(journalpost, dto.soeknadId)
+
+                val journalpostInfo = try {
+                    journalpostService.hentJournalpostInfo(journalpost)
+                } catch (cause: IkkeTilgang) {
+                    return@RequestContext ServerResponse.status(HttpStatus.FORBIDDEN).buildAndAwait()
+                } ?: return@RequestContext ServerResponse.notFound().buildAndAwait()
+
+                val norskIdent = journalpostInfo.norskIdent
+                    ?: journalpostInfo.aktørId?.let {
+                        pdlService.identifikatorMedAktørId(it)?.identPdl?.data?.hentIdenter?.identer?.firstOrNull()?.ident
+                    }
+                    ?: return@RequestContext ServerResponse
+                        .status(HttpStatus.FORBIDDEN)
+                        .bodyValueAndAwait("Journalposten har ingen identifisert bruker. Kan ikke avgjøre tilgang.")
+
+                innlogget.harInnloggetBrukerTilgangTilÅSendeInn(
+                    fnr = norskIdent,
+                    url = Urls.SettPåVent
+                )?.let { return@RequestContext it }
+
+                val søknad = dto.soeknadId?.let { søknadService.hentSøknad(it) }
+                if (søknad != null && !søknad.erKnyttetTil(journalpost)) {
+                    return@RequestContext ServerResponse
+                        .status(HttpStatus.FORBIDDEN)
+                        .bodyValueAndAwait("Søknaden tilhører ikke journalposten.")
+                }
+
+                val identiteter = søknad?.let {
+                    val søker = runCatching { personService.finnPerson(it.søkerId) }.getOrNull()
+                        ?: return@RequestContext ServerResponse
+                            .status(HttpStatus.FORBIDDEN)
+                            .bodyValueAndAwait("Kan ikke avgjøre tilgang til søkeren i søknaden.")
+                    val barnIdent = it.pleietrengendeIdent()
+                    setOf(søker.norskIdent, barnIdent).filterNotNull().filter { ident -> ident != norskIdent }.forEach { ident ->
+                        innlogget.harInnloggetBrukerTilgangTilÅSendeInn(
+                            fnr = ident,
+                            url = Urls.SettPåVent
+                        )?.let { response -> return@RequestContext response }
+                    }
+                    VentLosIdentiteter(aktørId = søker.aktørId, pleietrengendeIdent = barnIdent)
+                }
+
+                aksjonspunktService.settPåVentOgSendTilLos(journalpost, identiteter)
 
                 ServerResponse.ok().buildAndAwait()
             }
@@ -499,6 +555,14 @@ internal class JournalpostRoutes(
             journalpostService.lagre(punsjJournalpost, PunsjJournalpostKildeType.SAKSBEHANDLER)
         }
     }
+
+    private fun SøknadEntitet.erKnyttetTil(journalpostId: String): Boolean = journalposter
+        ?.let { runCatching { objectMapper().convertValue<JournalposterDto>(it).journalposter }.getOrNull() }
+        ?.contains(journalpostId) == true
+
+    private fun SøknadEntitet.pleietrengendeIdent(): String? = søknad?.let {
+        runCatching { objectMapper().convertValue<PleiepengerSyktBarnSøknadDto>(it).barn?.norskIdent }.getOrNull()
+    }?.takeIf { it.isNotBlank() }
 
     private fun ServerRequest.journalpostId(): String = pathVariable(JournalpostIdKey)
     private fun ServerRequest.dokumentId(): String = pathVariable(DokumentIdKey)
