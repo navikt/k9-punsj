@@ -22,6 +22,9 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 import java.util.UUID
 
+internal open class UtkastEndretException : RuntimeException()
+internal class PsbUtkastEndretException : UtkastEndretException()
+
 @Service
 internal class MappeService(
     private val mappeRepository: MappeRepository,
@@ -312,13 +315,13 @@ internal class MappeService(
     }
 
     suspend fun utfyllendeInnsendingOlp(
+        søknadEntitet: SøknadEntitet,
         opplaeringspengerSøknadDto: OpplaeringspengerSøknadDto,
         saksbehandler: String,
     ): Pair<SøknadEntitet, OpplaeringspengerSøknadDto>? {
-        val søknadEntitet = soknadService.hentSøknad(opplaeringspengerSøknadDto.soeknadId)!!
         return if (søknadEntitet.sendtInn.not()) {
-            val journalposter =
-                leggTilJournalpost(opplaeringspengerSøknadDto.journalposter, søknadEntitet.journalposter)
+            val journalposterSnapshot = søknadEntitet.journalposter?.let { objectMapper().convertValue<JsonB>(it) }
+            val journalposter = leggTilJournalpost(opplaeringspengerSøknadDto.journalposter, journalposterSnapshot)
             val søknadJson = objectMapper().convertValue<JsonB>(opplaeringspengerSøknadDto)
             val oppdatertSøknad =
                 søknadEntitet.copy(
@@ -327,7 +330,9 @@ internal class MappeService(
                     endret_av = saksbehandler,
                     k9saksnummer = søknadEntitet.k9saksnummer
                 )
-            soknadService.oppdaterSøknad(oppdatertSøknad)
+            if (!soknadService.oppdaterUtkast(søknadEntitet, oppdatertSøknad)) {
+                throw UtkastEndretException()
+            }
 
             val nySøknad = opplaeringspengerSøknadDto.copy(
                 journalposter = journalposter.values.toList()
@@ -341,15 +346,18 @@ internal class MappeService(
     }
 
     suspend fun utfyllendeInnsendingPsb(
+        søknadEntitet: SøknadEntitet,
         pleiepengerSøknadDto: PleiepengerSyktBarnSøknadDto,
         saksbehandler: String,
     ): Pair<SøknadEntitet, PleiepengerSyktBarnSøknadDto>? {
-        val søknadEntitet = soknadService.hentSøknad(pleiepengerSøknadDto.soeknadId)!!
         return if (søknadEntitet.sendtInn.not()) {
-            val journalposter = leggTilJournalpost(pleiepengerSøknadDto.journalposter, søknadEntitet.journalposter)
+            val journalposterSnapshot = søknadEntitet.journalposter?.let { objectMapper().convertValue<JsonB>(it) }
+            val journalposter = leggTilJournalpost(pleiepengerSøknadDto.journalposter, journalposterSnapshot)
             val søknadJson = objectMapper().convertValue<JsonB>(pleiepengerSøknadDto)
             val oppdatertSøknad = søknadEntitet.copy(søknad = søknadJson, journalposter = journalposter, endret_av = saksbehandler)
-            soknadService.oppdaterSøknad(oppdatertSøknad)
+            if (!soknadService.oppdaterUtkast(søknadEntitet, oppdatertSøknad)) {
+                throw PsbUtkastEndretException()
+            }
 
             val nySøknad = pleiepengerSøknadDto.copy(
                 journalposter = journalposter.values.toList()
@@ -363,16 +371,19 @@ internal class MappeService(
     }
 
     suspend fun utfyllendeInnsendingPls(
+        søknadEntitet: SøknadEntitet,
         dto: PleiepengerLivetsSluttfaseSøknadDto,
         saksbehandler: String,
     ): Pair<SøknadEntitet, PleiepengerLivetsSluttfaseSøknadDto>? {
-        val søknadEntitet = soknadService.hentSøknad(dto.soeknadId)!!
         return if (søknadEntitet.sendtInn.not()) {
-            val journalposter = leggTilJournalpost(dto.journalposter, søknadEntitet.journalposter)
+            val journalposterSnapshot = søknadEntitet.journalposter?.let { objectMapper().convertValue<JsonB>(it) }
+            val journalposter = leggTilJournalpost(dto.journalposter, journalposterSnapshot)
             val søknadJson = objectMapper().convertValue<JsonB>(dto)
             val oppdatertSøknad =
                 søknadEntitet.copy(søknad = søknadJson, journalposter = journalposter, endret_av = saksbehandler)
-            soknadService.oppdaterSøknad(oppdatertSøknad)
+            if (!soknadService.oppdaterUtkast(søknadEntitet, oppdatertSøknad)) {
+                throw UtkastEndretException()
+            }
 
             val nySøknad = dto.copy(
                 journalposter = journalposter.values.toList()
@@ -386,17 +397,19 @@ internal class MappeService(
     }
 
     suspend fun utfyllendeInnsendingOms(
+        søknadEntitet: SøknadEntitet,
         korrigeringInntektsmeldingDto: KorrigeringInntektsmeldingDto,
         saksbehandler: String,
     ): Pair<SøknadEntitet, KorrigeringInntektsmeldingDto>? {
-        val søknadEntitet = soknadService.hentSøknad(korrigeringInntektsmeldingDto.soeknadId)!!
         return if (søknadEntitet.sendtInn.not()) {
-            val journalposter =
-                leggTilJournalpost(korrigeringInntektsmeldingDto.journalposter, søknadEntitet.journalposter)
+            val journalposterSnapshot = søknadEntitet.journalposter?.let { objectMapper().convertValue<JsonB>(it) }
+            val journalposter = leggTilJournalpost(korrigeringInntektsmeldingDto.journalposter, journalposterSnapshot)
             val søknadJson = objectMapper().convertValue<JsonB>(korrigeringInntektsmeldingDto)
             val oppdatertSøknad =
                 søknadEntitet.copy(søknad = søknadJson, journalposter = journalposter, endret_av = saksbehandler)
-            soknadService.oppdaterSøknad(oppdatertSøknad)
+            if (!soknadService.oppdaterUtkast(søknadEntitet, oppdatertSøknad)) {
+                throw UtkastEndretException()
+            }
             val nySøknad = korrigeringInntektsmeldingDto.copy(
                 journalposter = journalposter.values.toList().filterIsInstance<String>(),
                 k9saksnummer = søknadEntitet.k9saksnummer
@@ -408,17 +421,19 @@ internal class MappeService(
     }
 
     suspend fun utfyllendeInnsendingOmsUt(
+        søknadEntitet: SøknadEntitet,
         omsorgspengerutbetalingSøknadDto: OmsorgspengerutbetalingSøknadDto,
         saksbehandler: String,
     ): Pair<SøknadEntitet, OmsorgspengerutbetalingSøknadDto>? {
-        val søknadEntitet = soknadService.hentSøknad(omsorgspengerutbetalingSøknadDto.soeknadId)!!
         return if (søknadEntitet.sendtInn.not()) {
-            val journalposter =
-                leggTilJournalpost(omsorgspengerutbetalingSøknadDto.journalposter, søknadEntitet.journalposter)
+            val journalposterSnapshot = søknadEntitet.journalposter?.let { objectMapper().convertValue<JsonB>(it) }
+            val journalposter = leggTilJournalpost(omsorgspengerutbetalingSøknadDto.journalposter, journalposterSnapshot)
             val søknadJson = objectMapper().convertValue<JsonB>(omsorgspengerutbetalingSøknadDto)
             val oppdatertSøknad =
                 søknadEntitet.copy(søknad = søknadJson, journalposter = journalposter, endret_av = saksbehandler)
-            soknadService.oppdaterSøknad(oppdatertSøknad)
+            if (!soknadService.oppdaterUtkast(søknadEntitet, oppdatertSøknad)) {
+                throw UtkastEndretException()
+            }
             val nySøknad = omsorgspengerutbetalingSøknadDto.copy(
                 journalposter = journalposter.values.toList().filterIsInstance<String>(),
                 k9saksnummer = søknadEntitet.k9saksnummer
@@ -430,17 +445,19 @@ internal class MappeService(
     }
 
     suspend fun utfyllendeInnsendingOmsKSB(
+        søknadEntitet: SøknadEntitet,
         omsorgspengerKroniskSyktBarnSøknadDto: OmsorgspengerKroniskSyktBarnSøknadDto,
         saksbehandler: String,
     ): Pair<SøknadEntitet, OmsorgspengerKroniskSyktBarnSøknadDto>? {
-        val søknadEntitet = soknadService.hentSøknad(omsorgspengerKroniskSyktBarnSøknadDto.soeknadId)!!
         return if (søknadEntitet.sendtInn.not()) {
-            val journalposter =
-                leggTilJournalpost(omsorgspengerKroniskSyktBarnSøknadDto.journalposter, søknadEntitet.journalposter)
+            val journalposterSnapshot = søknadEntitet.journalposter?.let { objectMapper().convertValue<JsonB>(it) }
+            val journalposter = leggTilJournalpost(omsorgspengerKroniskSyktBarnSøknadDto.journalposter, journalposterSnapshot)
             val søknadJson = objectMapper().convertValue<JsonB>(omsorgspengerKroniskSyktBarnSøknadDto)
             val oppdatertSøknad =
                 søknadEntitet.copy(søknad = søknadJson, journalposter = journalposter, endret_av = saksbehandler)
-            soknadService.oppdaterSøknad(oppdatertSøknad)
+            if (!soknadService.oppdaterUtkast(søknadEntitet, oppdatertSøknad)) {
+                throw UtkastEndretException()
+            }
             val nySøknad = omsorgspengerKroniskSyktBarnSøknadDto.copy(
                 journalposter = journalposter.values.toList().filterIsInstance<String>(),
                 k9saksnummer = søknadEntitet.k9saksnummer
@@ -452,17 +469,19 @@ internal class MappeService(
     }
 
     suspend fun utfyllendeInnsendingOmsMA(
+        søknadEntitet: SøknadEntitet,
         omsorgspengerMidlertidigAleneSøknadDto: OmsorgspengerMidlertidigAleneSøknadDto,
         saksbehandler: String,
     ): Pair<SøknadEntitet, OmsorgspengerMidlertidigAleneSøknadDto>? {
-        val søknadEntitet = soknadService.hentSøknad(omsorgspengerMidlertidigAleneSøknadDto.soeknadId)!!
         return if (søknadEntitet.sendtInn.not()) {
-            val journalposter =
-                leggTilJournalpost(omsorgspengerMidlertidigAleneSøknadDto.journalposter, søknadEntitet.journalposter)
+            val journalposterSnapshot = søknadEntitet.journalposter?.let { objectMapper().convertValue<JsonB>(it) }
+            val journalposter = leggTilJournalpost(omsorgspengerMidlertidigAleneSøknadDto.journalposter, journalposterSnapshot)
             val søknadJson = objectMapper().convertValue<JsonB>(omsorgspengerMidlertidigAleneSøknadDto)
             val oppdatertSøknad =
                 søknadEntitet.copy(søknad = søknadJson, journalposter = journalposter, endret_av = saksbehandler)
-            soknadService.oppdaterSøknad(oppdatertSøknad)
+            if (!soknadService.oppdaterUtkast(søknadEntitet, oppdatertSøknad)) {
+                throw UtkastEndretException()
+            }
             val nySøknad = omsorgspengerMidlertidigAleneSøknadDto.copy(
                 journalposter = journalposter.values.toList().filterIsInstance<String>(),
                 k9saksnummer = søknadEntitet.k9saksnummer
@@ -474,16 +493,19 @@ internal class MappeService(
     }
 
     suspend fun utfyllendeInnsendingOmsAO(
+        søknadEntitet: SøknadEntitet,
         dto: OmsorgspengerAleneOmsorgSøknadDto,
         saksbehandler: String,
     ): Pair<SøknadEntitet, OmsorgspengerAleneOmsorgSøknadDto>? {
-        val søknadEntitet = soknadService.hentSøknad(dto.soeknadId)!!
         return if (søknadEntitet.sendtInn.not()) {
-            val journalposter = leggTilJournalpost(dto.journalposter, søknadEntitet.journalposter)
+            val journalposterSnapshot = søknadEntitet.journalposter?.let { objectMapper().convertValue<JsonB>(it) }
+            val journalposter = leggTilJournalpost(dto.journalposter, journalposterSnapshot)
             val søknadJson = objectMapper().convertValue<JsonB>(dto)
             val oppdatertSøknad =
                 søknadEntitet.copy(søknad = søknadJson, journalposter = journalposter, endret_av = saksbehandler)
-            soknadService.oppdaterSøknad(oppdatertSøknad)
+            if (!soknadService.oppdaterUtkast(søknadEntitet, oppdatertSøknad)) {
+                throw UtkastEndretException()
+            }
             val nySøknad = dto.copy(
                 journalposter = journalposter.values.toList().filterIsInstance<String>(),
                 k9saksnummer = søknadEntitet.k9saksnummer

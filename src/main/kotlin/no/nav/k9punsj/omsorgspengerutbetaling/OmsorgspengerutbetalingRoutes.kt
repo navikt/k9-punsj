@@ -98,13 +98,6 @@ internal class OmsorgspengerutbetalingRoutes(
         POST("/api${Urls.ValiderSøknad}") { request ->
             RequestContext(currentCoroutineContext(), request) {
                 val søknad = request.omsorgspengerutbetalingSøknadDto()
-                søknad.soekerId?.let { norskIdent ->
-                    innlogget.harInnloggetBrukerTilgangTilÅSendeInn(
-                        fnr = norskIdent,
-                        url = Urls.ValiderSøknad
-                    )?.let { return@RequestContext it }
-                }
-
                 omsorgspengerutbetalingService.validerSøknad(søknad)
             }
         }

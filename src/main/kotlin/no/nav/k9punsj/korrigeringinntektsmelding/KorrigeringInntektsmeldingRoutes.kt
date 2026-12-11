@@ -93,13 +93,6 @@ internal class KorrigeringInntektsmeldingRoutes(
         POST("/api${Urls.ValiderSøknad}") { request ->
             RequestContext(currentCoroutineContext(), request) {
                 val søknad = request.korrigeringInntektsmelding()
-                søknad.soekerId?.let { norskIdent ->
-                    innlogget.harInnloggetBrukerTilgangTilÅSendeInn(
-                        fnr = norskIdent,
-                        url = Urls.ValiderSøknad
-                    )?.let { return@RequestContext it }
-                }
-
                 korrigeringInntektsmeldingService.validerSøknad(søknad)
             }
         }

@@ -359,6 +359,13 @@ class SoknadService(
         søknadRepository.oppdaterSøknad(søknad)
     }
 
+    suspend fun oppdaterUtkast(
+        forventetSøknad: SøknadEntitet,
+        oppdatertSøknad: SøknadEntitet
+    ): Boolean {
+        return søknadRepository.oppdaterUtkast(forventetSøknad, oppdatertSøknad)
+    }
+
     suspend fun hentAlleSøknaderForBunke(bunkerId: String): List<SøknadEntitet> {
         return søknadRepository.hentAlleSøknaderForBunke(bunkerId)
     }

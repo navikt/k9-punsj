@@ -93,13 +93,6 @@ internal class OmsorgspengerAleneOmsorgRoutes(
         POST("/api${Urls.ValiderSøknad}") { request ->
             RequestContext(currentCoroutineContext(), request) {
                 val soknadTilValidering = request.omsorgspengerAleneOmsorgSøknad()
-                soknadTilValidering.soekerId?.let { norskIdent ->
-                    innlogget.harInnloggetBrukerTilgangTilÅSendeInn(
-                        fnr = norskIdent,
-                        url = Urls.ValiderSøknad
-                    )?.let { return@RequestContext it }
-                }
-
                 omsorgspengerAleneOmsorgService.validerSøknad(soknadTilValidering)
             }
         }

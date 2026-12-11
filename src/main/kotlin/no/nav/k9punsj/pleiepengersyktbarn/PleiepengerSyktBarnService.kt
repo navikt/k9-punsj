@@ -6,6 +6,7 @@ import com.fasterxml.jackson.module.kotlin.convertValue
 import no.nav.k9.kodeverk.dokument.Brevkode
 import no.nav.k9punsj.akjonspunkter.AksjonspunktService
 import no.nav.k9punsj.domenetjenester.MappeService
+import no.nav.k9punsj.domenetjenester.PsbUtkastEndretException
 import no.nav.k9punsj.domenetjenester.PersonService
 import no.nav.k9punsj.domenetjenester.SoknadService
 import no.nav.k9punsj.felles.PunsjFagsakYtelseType
@@ -18,6 +19,7 @@ import no.nav.k9punsj.felles.dto.SøknadFeil
 import no.nav.k9punsj.felles.dto.hentUtJournalposter
 import no.nav.k9punsj.integrasjoner.k9sak.K9SakService
 import no.nav.k9punsj.journalpost.JournalpostService
+import no.nav.k9punsj.tilgangskontroll.abac.IPepClient
 import no.nav.k9punsj.tilgangskontroll.azuregraph.IAzureGraphService
 import no.nav.k9punsj.utils.ServerRequestUtils.søknadLocationUri
 import org.slf4j.LoggerFactory
@@ -41,7 +43,8 @@ internal class PleiepengerSyktBarnService(
     private val objectMapper: ObjectMapper,
     private val soknadService: SoknadService,
     private val k9SakService: K9SakService,
-    private val aksjonspunktService: AksjonspunktService
+    private val aksjonspunktService: AksjonspunktService,
+    private val pepClient: IPepClient
 ) {
 
     private companion object {
@@ -71,25 +74,42 @@ internal class PleiepengerSyktBarnService(
                 .notFound()
                 .buildAndAwait()
 
+        val søker = personService.finnPerson(søknad.søkerId)
+        if (!pepClient.harLesetilgang(søker.norskIdent, PleiepengerSyktBarnRoutes.Urls.HenteSøknad)) {
+            return ikkeTilgang()
+        }
+
         return ServerResponse
             .ok()
             .json()
-            .bodyValueAndAwait(søknad.tilPsbvisning())
+            .bodyValueAndAwait(søknad.tilPsbvisning().copy(soekerId = søker.norskIdent))
     }
 
     internal suspend fun oppdaterEksisterendeSøknad(
         request: ServerRequest,
         søknad: PleiepengerSyktBarnSøknadDto
     ): ServerResponse {
+        val søknadEntitet = soknadService.hentSøknad(søknad.soeknadId)
+            ?: throw NullPointerException()
+        val søker = personService.finnPerson(søknadEntitet.søkerId)
+        if (!pepClient.harSendeInnTilgang(søker.norskIdent, PleiepengerSyktBarnRoutes.Urls.OppdaterEksisterendeSøknad)) {
+            return ikkeTilgang()
+        }
+        val søknadForSøker = søknad.copy(soekerId = søker.norskIdent)
+
         val saksbehandler = azureGraphService.hentIdentTilInnloggetBruker()
 
-        val søknadEntitet = mappeService.utfyllendeInnsendingPsb(
-            pleiepengerSøknadDto = søknad,
-            saksbehandler = saksbehandler
-        ) ?: return ServerResponse.badRequest().buildAndAwait()
+        val oppdatertSøknad = try {
+            mappeService.utfyllendeInnsendingPsb(
+                søknadEntitet = søknadEntitet,
+                pleiepengerSøknadDto = søknadForSøker,
+                saksbehandler = saksbehandler
+            )
+        } catch (error: PsbUtkastEndretException) {
+            throw utkastEndretErrorResponseException(error)
+        } ?: return ServerResponse.badRequest().buildAndAwait()
 
-        val (entitet, _) = søknadEntitet
-        val søker = personService.finnPerson(entitet.søkerId)
+        val (entitet, _) = oppdatertSøknad
         journalpostService.settKildeHvisIkkeFinnesFraFør(
             hentUtJournalposter(entitet),
             søker.aktørId
@@ -98,7 +118,7 @@ internal class PleiepengerSyktBarnService(
         return ServerResponse
             .ok()
             .json()
-            .bodyValueAndAwait(søknad)
+            .bodyValueAndAwait(søknadForSøker)
     }
 
     internal suspend fun sendEksisterendeSøknad(sendSøknad: SendSøknad): ServerResponse {
@@ -208,6 +228,12 @@ internal class PleiepengerSyktBarnService(
                 detail = "Søknad med id ${soknadTilValidering.soeknadId} finnes ikke."
             )
 
+        val søker = personService.finnPerson(søknadEntitet.søkerId)
+        if (!pepClient.harSendeInnTilgang(søker.norskIdent, PleiepengerSyktBarnRoutes.Urls.ValiderSøknad)) {
+            return ikkeTilgang()
+        }
+        val søknadForSøker = soknadTilValidering.copy(soekerId = søker.norskIdent)
+
         val (søknad, feilListe) = try {
             val hentPerioderSomFinnesIK9 = henterPerioderSomFinnesIK9sak(søknadEntitet.k9saksnummer)
             val journalPoster = søknadEntitet.journalposter!!
@@ -216,7 +242,7 @@ internal class PleiepengerSyktBarnService(
                 søknadId = soknadTilValidering.soeknadId,
                 journalpostIder = journalposterDto.journalposter,
                 perioderSomFinnesIK9 = hentPerioderSomFinnesIK9,
-                dto = soknadTilValidering
+                dto = søknadForSøker
             ).søknadOgFeil()
         } catch (error: Throwable) {
             logger.error("Uventet feil under validering av PSB søknad", error)
@@ -242,15 +268,33 @@ internal class PleiepengerSyktBarnService(
             )
         }
         val saksbehandler = azureGraphService.hentIdentTilInnloggetBruker()
-        mappeService.utfyllendeInnsendingPsb(
-            pleiepengerSøknadDto = soknadTilValidering,
-            saksbehandler = saksbehandler
-        )
+        try {
+            mappeService.utfyllendeInnsendingPsb(
+                søknadEntitet = søknadEntitet,
+                pleiepengerSøknadDto = søknadForSøker,
+                saksbehandler = saksbehandler
+            )
+        } catch (error: PsbUtkastEndretException) {
+            throw utkastEndretErrorResponseException(error)
+        }
         return ServerResponse
             .status(HttpStatus.ACCEPTED)
             .json()
             .bodyValueAndAwait(søknad)
     }
+
+    private suspend fun ikkeTilgang(): ServerResponse =
+        ServerResponse
+            .status(HttpStatus.FORBIDDEN)
+            .json()
+            .bodyValueAndAwait("Du har ikke lov til og sende på denne personen")
+
+    private fun utkastEndretErrorResponseException(cause: Throwable) =
+        ErrorResponseException(
+            HttpStatus.CONFLICT,
+            ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, "Søknaden ble endret. Hent søknaden på nytt."),
+            cause
+        )
 
 
     @Deprecated("Bruk tjeneste i SakerRoutes")

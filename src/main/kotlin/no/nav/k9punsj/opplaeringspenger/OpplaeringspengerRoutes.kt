@@ -94,13 +94,6 @@ internal class OpplaeringspengerRoutes(
         POST("/api${Urls.ValiderSøknad}") { request ->
             RequestContext(currentCoroutineContext(), request) {
                 val søknad = request.mapOpplaeringspengerSøknad()
-                søknad.soekerId?.let { norskIdent ->
-                    innlogget.harInnloggetBrukerTilgangTilÅSendeInn(
-                        fnr = norskIdent,
-                        url = Urls.ValiderSøknad
-                    )?.let { return@RequestContext it }
-                }
-
                 opplaeringspengerService.validerSøknad(søknad)
             }
         }

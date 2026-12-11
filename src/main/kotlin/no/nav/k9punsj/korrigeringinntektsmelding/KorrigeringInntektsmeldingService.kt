@@ -23,6 +23,7 @@ import no.nav.k9punsj.omsorgspengerutbetaling.SvarOmsUtDto
 import no.nav.k9punsj.omsorgspengerutbetaling.tilOmsUtVisning
 import no.nav.k9punsj.omsorgspengerutbetaling.tilOmsUtvisning
 import no.nav.k9punsj.tilgangskontroll.azuregraph.IAzureGraphService
+import no.nav.k9punsj.tilgangskontroll.abac.IPepClient
 import no.nav.k9punsj.utils.ServerRequestUtils.søknadLocationUri
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
@@ -43,7 +44,8 @@ internal class KorrigeringInntektsmeldingService(
     private val azureGraphService: IAzureGraphService,
     private val soknadService: SoknadService,
     private val k9SakService: K9SakService,
-    private val aksjonspunktService: AksjonspunktService
+    private val aksjonspunktService: AksjonspunktService,
+    private val pepClient: IPepClient
 ) {
 
     private val logger: Logger = LoggerFactory.getLogger(KorrigeringInntektsmeldingService::class.java)
@@ -72,10 +74,14 @@ internal class KorrigeringInntektsmeldingService(
                 .notFound()
                 .buildAndAwait()
         } else {
+            val søker = personService.finnPerson(søknad.søkerId)
+            if (!pepClient.harLesetilgang(søker.norskIdent, KorrigeringInntektsmeldingRoutes.Urls.HenteSøknad)) {
+                return ikkeTilgang()
+            }
             ServerResponse
                 .ok()
                 .json()
-                .bodyValueAndAwait(søknad.tilOmsUtvisning())
+                .bodyValueAndAwait(søknad.tilOmsUtvisning().copy(soekerId = søker.norskIdent))
         }
     }
 
@@ -93,15 +99,25 @@ internal class KorrigeringInntektsmeldingService(
     }
 
     internal suspend fun oppdaterEksisterendeSøknad(søknad: KorrigeringInntektsmeldingDto): ServerResponse {
+        val søknadEntitet = soknadService.hentSøknad(søknad.soeknadId) ?: throw NullPointerException()
+        val søker = personService.finnPerson(søknadEntitet.søkerId)
+        if (!pepClient.harSendeInnTilgang(søker.norskIdent, KorrigeringInntektsmeldingRoutes.Urls.OppdaterEksisterendeSøknad)) {
+            return ikkeTilgang()
+        }
+        val søknadForSøker = søknad.copy(soekerId = søker.norskIdent)
         val saksbehandler = azureGraphService.hentIdentTilInnloggetBruker()
 
-        val søknadEntitet = mappeService.utfyllendeInnsendingOms(
-            korrigeringInntektsmeldingDto = søknad,
-            saksbehandler = saksbehandler
-        ) ?: return ServerResponse.badRequest().buildAndAwait()
+        val oppdatert = try {
+            mappeService.utfyllendeInnsendingOms(
+                søknadEntitet = søknadEntitet,
+                korrigeringInntektsmeldingDto = søknadForSøker,
+                saksbehandler = saksbehandler
+            )
+        } catch (error: no.nav.k9punsj.domenetjenester.UtkastEndretException) {
+            throw utkastEndretErrorResponseException(error)
+        } ?: return ServerResponse.badRequest().buildAndAwait()
 
-        val (entitet, _) = søknadEntitet
-        val søker = personService.finnPerson(personId = entitet.søkerId)
+        val (entitet, _) = oppdatert
         journalpostService.settKildeHvisIkkeFinnesFraFør(
             journalposter = hentUtJournalposter(entitet),
             aktørId = søker.aktørId
@@ -109,7 +125,7 @@ internal class KorrigeringInntektsmeldingService(
         return ServerResponse
             .ok()
             .json()
-            .bodyValueAndAwait(søknad)
+            .bodyValueAndAwait(søknadForSøker)
     }
 
     internal suspend fun sendEksisterendeSøknad(sendSøknad: SendSøknad): ServerResponse {
@@ -185,6 +201,11 @@ internal class KorrigeringInntektsmeldingService(
             ?: return ServerResponse
                 .badRequest()
                 .buildAndAwait()
+        val søker = personService.finnPerson(søknadEntitet.søkerId)
+        if (!pepClient.harSendeInnTilgang(søker.norskIdent, KorrigeringInntektsmeldingRoutes.Urls.ValiderSøknad)) {
+            return ikkeTilgang()
+        }
+        val søknadForSøker = soknadTilValidering.copy(soekerId = søker.norskIdent)
 
         val journalPoster = søknadEntitet.journalposter!!
         val journalposterDto: JournalposterDto = objectMapper.convertValue(journalPoster)
@@ -194,7 +215,7 @@ internal class KorrigeringInntektsmeldingService(
             mapTilEksternFormat = MapOmsTilK9Format(
                 søknadId = soknadTilValidering.soeknadId,
                 journalpostIder = journalposterDto.journalposter,
-                dto = soknadTilValidering
+                dto = søknadForSøker
             ).søknadOgFeil()
         } catch (e: Exception) {
             return ServerResponse
@@ -217,7 +238,7 @@ internal class KorrigeringInntektsmeldingService(
             return ServerResponse
                 .status(HttpStatus.BAD_REQUEST)
                 .json()
-                .bodyValueAndAwait(SøknadFeil(soknadTilValidering.soeknadId, feil))
+                .bodyValueAndAwait(SøknadFeil(søknadForSøker.soeknadId, feil))
         }
 
         return ServerResponse
@@ -225,6 +246,20 @@ internal class KorrigeringInntektsmeldingService(
             .json()
             .bodyValueAndAwait(søknad)
     }
+
+    private suspend fun ikkeTilgang(): ServerResponse =
+        ServerResponse.status(HttpStatus.FORBIDDEN).json()
+            .bodyValueAndAwait("Du har ikke lov til og sende på denne personen")
+
+    private fun utkastEndretErrorResponseException(cause: Throwable) =
+        org.springframework.web.ErrorResponseException(
+            HttpStatus.CONFLICT,
+            org.springframework.http.ProblemDetail.forStatusAndDetail(
+                HttpStatus.CONFLICT,
+                "Søknaden ble endret. Hent søknaden på nytt."
+            ),
+            cause
+        )
 
     @Deprecated("Skall flyttes til felles k9sak-route")
     internal suspend fun hentArbeidsforholdIderFraK9Sak(matchFagsakMedPeriode: MatchFagsakMedPeriode): ServerResponse {
