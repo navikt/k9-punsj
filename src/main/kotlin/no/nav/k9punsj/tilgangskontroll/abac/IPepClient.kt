@@ -22,4 +22,6 @@ interface IPepClient {
     suspend fun harSendeInnTilgang(fnr: List<String>, fnrForSporingslogg: List<String>, urlKallet: String): Boolean
 
     suspend fun erSaksbehandler(): Boolean
+
+    suspend fun harDriftTilgang(): Boolean
 }
