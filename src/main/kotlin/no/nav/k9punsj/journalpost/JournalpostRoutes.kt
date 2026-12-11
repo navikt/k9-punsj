@@ -221,12 +221,6 @@ internal class JournalpostRoutes(
 
         POST("/api${Urls.SettPåVent}") { request ->
             RequestContext(currentCoroutineContext(), request) {
-                if (!pepClient.erSaksbehandler()) {
-                    return@RequestContext ServerResponse
-                        .status(HttpStatus.FORBIDDEN)
-                        .bodyValueAndAwait("Kun saksbehandler har lov til å sette journalpost på vent.")
-                }
-
                 val journalpost = request.journalpostId()
                 val dto = kotlin.runCatching { request.søknadId() }.getOrDefault(SettPåVentDto(null))
 

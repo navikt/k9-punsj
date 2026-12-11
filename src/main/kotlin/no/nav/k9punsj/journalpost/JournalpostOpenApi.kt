@@ -232,7 +232,7 @@ internal class JournalpostOpenApi {
             ),
             ApiResponse(
                 responseCode = "403",
-                description = "Innlogget bruker mangler drift-gruppen (k9-drift). Ingenting endres"
+                description = "Innlogget bruker har ikke drifttilgang i sif-abac-pdp. Ingenting endres"
             ),
             ApiResponse(
                 responseCode = "404",
@@ -263,7 +263,7 @@ internal class JournalpostOpenApi {
             ),
             ApiResponse(
                 responseCode = "403",
-                description = "Innlogget bruker mangler drift-gruppen (k9-drift). Ingenting endres"
+                description = "Innlogget bruker har ikke drifttilgang i sif-abac-pdp. Ingenting endres"
             ),
             ApiResponse(
                 responseCode = "404",
@@ -370,7 +370,7 @@ internal class JournalpostOpenApi {
             ),
             ApiResponse(
                 responseCode = "403",
-                description = "Innlogget bruker mangler drift-gruppen (k9-drift). Ingenting endres"
+                description = "Innlogget bruker har ikke drifttilgang i sif-abac-pdp. Ingenting endres"
             ),
             ApiResponse(
                 responseCode = "404",
