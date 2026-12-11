@@ -86,7 +86,7 @@ class SøknadRepository(private val dataSource: DataSource) {
         }
     }
 
-    suspend fun oppdaterPsbUtkast(
+    suspend fun oppdaterUtkast(
         forventetSøknad: SøknadEntitet,
         oppdatertSøknad: SøknadEntitet
     ): Boolean {

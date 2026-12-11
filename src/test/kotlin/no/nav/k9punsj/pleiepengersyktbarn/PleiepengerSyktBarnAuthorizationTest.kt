@@ -241,7 +241,7 @@ internal class PleiepengerSyktBarnAuthorizationTest : AbstractContainerBaseTest(
                 "journalposter" to listOf(JournalpostIds.FerdigstiltMedSaksnummer, "approved-synthetic-stale-journalpost")
             )
         )
-        assertThat(soknadRepository.oppdaterPsbUtkast(snapshot, staleUpdate)).isFalse()
+        assertThat(soknadRepository.oppdaterUtkast(snapshot, staleUpdate)).isFalse()
 
         val etterStaleForsøk = soknadRepository.hentSøknad(søknadId)!!
         assertThat(etterStaleForsøk.søknad).isEqualTo(nyereJournalposter.søknad)
@@ -252,7 +252,7 @@ internal class PleiepengerSyktBarnAuthorizationTest : AbstractContainerBaseTest(
         val submittedUpdate = submittedSnapshot.copy(
             søknad = submittedSnapshot.søknad!!.toMutableMap().apply { put("etterInnsending", true) }
         )
-        assertThat(soknadRepository.oppdaterPsbUtkast(submittedSnapshot, submittedUpdate)).isFalse()
+        assertThat(soknadRepository.oppdaterUtkast(submittedSnapshot, submittedUpdate)).isFalse()
 
         val etterInnsendingsForsøk = soknadRepository.hentSøknad(søknadId)!!
         assertThat(etterInnsendingsForsøk.sendtInn).isTrue()

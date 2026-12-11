@@ -92,13 +92,6 @@ internal class PleiepengerLivetsSluttfaseRoutes(
         POST("/api${Urls.ValiderSøknad}") { request ->
             RequestContext(currentCoroutineContext(), request) {
                 val soknadTilValidering = request.pleiepengerPlsSøknad()
-                soknadTilValidering.soekerId?.let { norskIdent ->
-                    innlogget.harInnloggetBrukerTilgangTilÅSendeInn(
-                        fnr = norskIdent,
-                        url = Urls.ValiderSøknad
-                    )?.let { return@RequestContext it }
-                }
-
                 pleiepengerLivetsSluttfaseService.validerSøknad(soknadTilValidering)
             }
         }
