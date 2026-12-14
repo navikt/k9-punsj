@@ -5,7 +5,6 @@ import no.nav.k9punsj.akjonspunkter.AksjonspunktService
 import no.nav.k9punsj.integrasjoner.dokarkiv.SafDtos
 import no.nav.k9punsj.integrasjoner.pdl.PdlService
 import no.nav.k9punsj.journalpost.JournalpostService
-import no.nav.k9punsj.journalpost.dto.JournalpostInfo
 import no.nav.k9punsj.openapi.OasFeil
 import no.nav.k9punsj.tilgangskontroll.azuregraph.IAzureGraphService
 import org.slf4j.Logger
@@ -64,7 +63,9 @@ internal class GosysService(
 
         val aktørid = hentIdenter.identer[0].ident
 
-        if (personAvvikerFraJournalpost(journalpostInfo, oppgaveRequest.norskIdent, aktørid)) {
+        val journalpostBruker = journalpostService.hentSafJournalPost(oppgaveRequest.journalpostId)?.bruker
+
+        if (personAvvikerFraJournalpost(journalpostBruker, oppgaveRequest.norskIdent, aktørid)) {
             if (!oppgaveRequest.bekreftetAvvikendePerson) {
                 logger.warn(
                     "Valgt person avviker fra bruker på journalposten, og avviket er ikke bekreftet.",
@@ -116,12 +117,15 @@ internal class GosysService(
     }
 
     private suspend fun personAvvikerFraJournalpost(
-        journalpostInfo: JournalpostInfo,
+        journalpostBruker: SafDtos.Bruker?,
         norskIdent: String,
         aktørId: String
     ): Boolean {
-        val journalpostIdent = journalpostInfo.norskIdent
-        val journalpostAktørId = journalpostInfo.aktørId
+        val (journalpostIdent, journalpostAktørId) = when (journalpostBruker?.type) {
+            SafDtos.BrukerType.FNR.name -> journalpostBruker?.id to null
+            SafDtos.BrukerType.AKTOERID.name -> null to journalpostBruker?.id
+            else -> null to null
+        }
 
         if (journalpostIdent == null && journalpostAktørId == null) return false
         if (journalpostIdent == norskIdent || journalpostAktørId == aktørId) return false

@@ -49,7 +49,7 @@ internal class GosysServiceTest {
 
     @Test
     fun `avvikende person uten bekreftelse gir conflict og oppretter ikke oppgave`(): Unit = runBlocking {
-        coEvery { journalpostService.hentJournalpostInfo(journalpostId) } returns journalpostInfo(norskIdent = journalpostIdent)
+        mockJournalpost(bruker = SafDtos.Bruker(id = journalpostIdent, type = SafDtos.BrukerType.FNR.name))
         coEvery { pdlService.aktørIdFor(journalpostIdent) } returns "1000000000002"
 
         val response = gosysService.opprettJournalforingsOppgave(request(bekreftetAvvikendePerson = false))
@@ -60,7 +60,7 @@ internal class GosysServiceTest {
 
     @Test
     fun `avvikende person med bekreftelse oppretter oppgave på valgt person`(): Unit = runBlocking {
-        coEvery { journalpostService.hentJournalpostInfo(journalpostId) } returns journalpostInfo(norskIdent = journalpostIdent)
+        mockJournalpost(bruker = SafDtos.Bruker(id = journalpostIdent, type = SafDtos.BrukerType.FNR.name))
         coEvery { pdlService.aktørIdFor(journalpostIdent) } returns "1000000000002"
 
         val response = gosysService.opprettJournalforingsOppgave(request(bekreftetAvvikendePerson = true))
@@ -71,7 +71,7 @@ internal class GosysServiceTest {
 
     @Test
     fun `samme person med annen ident krever ikke bekreftelse`(): Unit = runBlocking {
-        coEvery { journalpostService.hentJournalpostInfo(journalpostId) } returns journalpostInfo(norskIdent = journalpostIdent)
+        mockJournalpost(bruker = SafDtos.Bruker(id = journalpostIdent, type = SafDtos.BrukerType.FNR.name))
         coEvery { pdlService.aktørIdFor(journalpostIdent) } returns valgtAktørId
 
         val response = gosysService.opprettJournalforingsOppgave(request(bekreftetAvvikendePerson = false))
@@ -82,7 +82,7 @@ internal class GosysServiceTest {
 
     @Test
     fun `journalpost uten bruker krever ikke bekreftelse`(): Unit = runBlocking {
-        coEvery { journalpostService.hentJournalpostInfo(journalpostId) } returns journalpostInfo(norskIdent = null)
+        mockJournalpost(bruker = null)
 
         val response = gosysService.opprettJournalforingsOppgave(request(bekreftetAvvikendePerson = false))
 
@@ -91,16 +91,71 @@ internal class GosysServiceTest {
         coVerify(exactly = 1) { oppgaveGateway.opprettOppgave(valgtAktørId, journalpostId, any()) }
     }
 
+    @Test
+    fun `journalpost uten bruker men med avvikende avsender krever ikke bekreftelse`(): Unit = runBlocking {
+        mockJournalpost(
+            bruker = null,
+            avsenderMottaker = SafDtos.AvsenderMottaker(
+                id = journalpostIdent,
+                type = SafDtos.AvsenderMottakertype.FNR.name,
+                navn = null
+            )
+        )
+
+        val response = gosysService.opprettJournalforingsOppgave(request(bekreftetAvvikendePerson = false))
+
+        assertThat(response.statusCode().value()).isEqualTo(HttpStatus.OK.value())
+        coVerify(exactly = 0) { pdlService.aktørIdFor(any()) }
+        coVerify(exactly = 1) { oppgaveGateway.opprettOppgave(valgtAktørId, journalpostId, any()) }
+    }
+
+    @Test
+    fun `avvikende bruker med aktørId uten bekreftelse gir conflict`(): Unit = runBlocking {
+        mockJournalpost(bruker = SafDtos.Bruker(id = "1000000000002", type = SafDtos.BrukerType.AKTOERID.name))
+
+        val response = gosysService.opprettJournalforingsOppgave(request(bekreftetAvvikendePerson = false))
+
+        assertThat(response.statusCode().value()).isEqualTo(HttpStatus.CONFLICT.value())
+        coVerify(exactly = 0) { oppgaveGateway.opprettOppgave(any(), any(), any()) }
+    }
+
+    private fun mockJournalpost(
+        bruker: SafDtos.Bruker?,
+        avsenderMottaker: SafDtos.AvsenderMottaker? = null
+    ) {
+        val (norskIdent, aktørId) = when {
+            bruker?.type == SafDtos.BrukerType.FNR.name -> bruker?.id to null
+            bruker?.type == SafDtos.BrukerType.AKTOERID.name -> null to bruker?.id
+            avsenderMottaker?.type == SafDtos.AvsenderMottakertype.FNR.name -> avsenderMottaker?.id to null
+            else -> null to null
+        }
+        coEvery { journalpostService.hentJournalpostInfo(journalpostId) } returns journalpostInfo(norskIdent, aktørId)
+        coEvery { journalpostService.hentSafJournalPost(journalpostId) } returns SafDtos.Journalpost(
+            journalpostId = journalpostId,
+            tema = null,
+            tittel = null,
+            journalposttype = SafDtos.JournalpostType.INNGAAENDE.kode,
+            journalstatus = SafDtos.Journalstatus.MOTTATT.name,
+            bruker = bruker,
+            sak = null,
+            avsender = null,
+            avsenderMottaker = avsenderMottaker,
+            dokumenter = emptyList(),
+            relevanteDatoer = emptyList(),
+            datoOpprettet = LocalDateTime.now()
+        )
+    }
+
     private fun request(bekreftetAvvikendePerson: Boolean) = GosysRoutes.GosysOpprettJournalføringsOppgaveRequest(
         norskIdent = valgtIdent,
         journalpostId = journalpostId,
         bekreftetAvvikendePerson = bekreftetAvvikendePerson
     )
 
-    private fun journalpostInfo(norskIdent: String?) = JournalpostInfo(
+    private fun journalpostInfo(norskIdent: String?, aktørId: String?) = JournalpostInfo(
         journalpostId = journalpostId,
         norskIdent = norskIdent,
-        aktørId = null,
+        aktørId = aktørId,
         dokumenter = emptyList(),
         mottattDato = LocalDateTime.now(),
         erInngående = true,
