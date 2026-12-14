@@ -106,6 +106,10 @@ class PepClient(
         return currentCoroutineContext().idToken().erSaksbehandler()
     }
 
+    override suspend fun harDriftTilgang(): Boolean {
+        return sifAbacPdpKlient.sjekkTilgangTilDrift().harTilgang()
+    }
+
     private suspend fun loggTilAudit(
         identTilInnloggetBruker: String,
         fnr: String,

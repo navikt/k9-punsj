@@ -60,6 +60,12 @@ class SifAbacPdpKlient(
         return om.readValue<Tilgangsbeslutning>(response)
     }
 
+    suspend fun sjekkTilgangTilDrift(): Tilgangsbeslutning {
+        val request = OperasjonDto(ResourceType.DRIFT, BeskyttetRessursActionAttributt.UPDATE, setOf())
+        val response = httpPostMedOboToken(om.writeValueAsString(request), "${baseUrl}/operasjon")
+        return om.readValue<Tilgangsbeslutning>(response)
+    }
+
     private suspend fun httpPostMedOboToken(body: String, url: String): String {
         val jwt = currentCoroutineContext().idToken().value
         val oboToken = cachedAccessTokenClient.getOnBehalfOfAccessToken(scopes, jwt)

@@ -3,6 +3,8 @@ package no.nav.k9punsj.akjonspunkter
 import no.nav.k9punsj.journalpost.dto.PunsjJournalpost
 import no.nav.k9punsj.journalpost.dto.VentDto
 
+data class VentLosIdentiteter(val aktørId: String, val pleietrengendeIdent: String?)
+
 interface AksjonspunktService {
 
     suspend fun opprettAksjonspunktOgSendTilK9Los(
@@ -13,7 +15,7 @@ interface AksjonspunktService {
         pleietrengendeAktørId: String?
     )
 
-    suspend fun settPåVentOgSendTilLos(journalpostId: String, søknadId: String?)
+    suspend fun settPåVentOgSendTilLos(journalpostId: String, identiteter: VentLosIdentiteter?)
 
     suspend fun sjekkOmDenErPåVent(journalpostId: String): VentDto?
 

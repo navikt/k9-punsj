@@ -21,4 +21,5 @@ internal class AlltidTilgangPepClient : IPepClient {
     override suspend fun harSendeInnTilgang(fnr: String, urlKallet: String) = true
     override suspend fun harSendeInnTilgang(fnr: List<String>, fnrForSporingslogg: List<String>, urlKallet: String) = true
     override suspend fun erSaksbehandler() = true
+    override suspend fun harDriftTilgang() = true
 }
