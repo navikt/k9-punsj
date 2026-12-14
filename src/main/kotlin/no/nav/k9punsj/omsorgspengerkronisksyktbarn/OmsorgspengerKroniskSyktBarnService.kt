@@ -20,6 +20,11 @@ import no.nav.k9punsj.journalpost.JournalpostService
 import no.nav.k9punsj.openapi.OasFeil
 import no.nav.k9punsj.tilgangskontroll.azuregraph.IAzureGraphService
 import no.nav.k9punsj.tilgangskontroll.abac.IPepClient
+import no.nav.k9punsj.tilgangskontroll.harSendeInnTilgangTilPersoner
+import no.nav.k9punsj.tilgangskontroll.harLesetilgangTilPersoner
+import no.nav.k9punsj.tilgangskontroll.SøknadPersoner
+import no.nav.k9punsj.felles.dto.SøknadEntitet
+import com.fasterxml.jackson.databind.JsonNode
 import no.nav.k9punsj.utils.ServerRequestUtils.søknadLocationUri
 import org.slf4j.LoggerFactory
 import org.springframework.http.HttpStatus
@@ -72,7 +77,8 @@ internal class OmsorgspengerKroniskSyktBarnService(
         val søknad = soknadService.hentSøknad(søknadId)
             ?: return ServerResponse.notFound().buildAndAwait()
         val søker = personService.finnPerson(søknad.søkerId)
-        if (!pepClient.harLesetilgang(søker.norskIdent, OmsorgspengerKroniskSyktBarnRoutes.Urls.HenteSøknad)) {
+        val identer = SøknadPersoner.alle(søker.norskIdent, lagredeRelaterteIdenter(søknad))
+        if (!pepClient.harLesetilgangTilPersoner(identer, OmsorgspengerKroniskSyktBarnRoutes.Urls.HenteSøknad)) {
             return ikkeTilgang()
         }
 
@@ -101,7 +107,8 @@ internal class OmsorgspengerKroniskSyktBarnService(
     suspend fun oppdaterEksisterendeSøknad(søknad: OmsorgspengerKroniskSyktBarnSøknadDto): ServerResponse {
         val søknadEntitet = soknadService.hentSøknad(søknad.soeknadId) ?: throw NullPointerException()
         val søker = personService.finnPerson(søknadEntitet.søkerId)
-        if (!pepClient.harSendeInnTilgang(søker.norskIdent, OmsorgspengerKroniskSyktBarnRoutes.Urls.OppdaterEksisterendeSøknad)) {
+        val identer = SøknadPersoner.alle(søker.norskIdent, lagredeRelaterteIdenter(søknadEntitet), innsendteRelaterteIdenter(søknad))
+        if (!pepClient.harSendeInnTilgangTilPersoner(identer, OmsorgspengerKroniskSyktBarnRoutes.Urls.OppdaterEksisterendeSøknad)) {
             return ikkeTilgang()
         }
         val søknadForSøker = søknad.copy(soekerId = søker.norskIdent)
@@ -133,7 +140,8 @@ internal class OmsorgspengerKroniskSyktBarnService(
             ?: return ServerResponse.badRequest().buildAndAwait()
 
         val søker = personService.finnPerson(søknadEntitet.søkerId)
-        if (!pepClient.harSendeInnTilgang(søker.norskIdent, OmsorgspengerKroniskSyktBarnRoutes.Urls.SendEksisterendeSøknad) ||
+        val identer = SøknadPersoner.alle(søker.norskIdent, lagredeRelaterteIdenter(søknadEntitet))
+        if (!pepClient.harSendeInnTilgangTilPersoner(identer, OmsorgspengerKroniskSyktBarnRoutes.Urls.SendEksisterendeSøknad) ||
             sendSøknad.norskIdent != søker.norskIdent
         ) {
             return ikkeTilgang()
@@ -221,7 +229,8 @@ internal class OmsorgspengerKroniskSyktBarnService(
                 .badRequest()
                 .buildAndAwait()
         val søker = personService.finnPerson(søknadEntitet.søkerId)
-        if (!pepClient.harSendeInnTilgang(søker.norskIdent, OmsorgspengerKroniskSyktBarnRoutes.Urls.ValiderSøknad)) {
+        val identer = SøknadPersoner.alle(søker.norskIdent, lagredeRelaterteIdenter(søknadEntitet), innsendteRelaterteIdenter(soknadTilValidering))
+        if (!pepClient.harSendeInnTilgangTilPersoner(identer, OmsorgspengerKroniskSyktBarnRoutes.Urls.ValiderSøknad)) {
             return ikkeTilgang()
         }
         val søknadForSøker = soknadTilValidering.copy(soekerId = søker.norskIdent)
@@ -273,6 +282,12 @@ internal class OmsorgspengerKroniskSyktBarnService(
             .json()
             .bodyValueAndAwait(søknad)
     }
+
+    private fun lagredeRelaterteIdenter(søknad: SøknadEntitet): List<String> =
+        SøknadPersoner.identer(søknad.søknad?.let { objectMapper.valueToTree<JsonNode>(it) }, "barn")
+
+    private fun innsendteRelaterteIdenter(søknad: Any): List<String> =
+        SøknadPersoner.identer(objectMapper.valueToTree<JsonNode>(søknad), "barn")
 
     private suspend fun ikkeTilgang(): ServerResponse =
         ServerResponse.status(HttpStatus.FORBIDDEN).json()

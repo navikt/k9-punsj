@@ -48,6 +48,8 @@ internal class PleiepengerSyktBarnAuthorizationUnitTest {
         pepClient = pepClient
     )
 
+    private val fixtureBarn = "22222222222"
+    private val identerMedBarn = listOf("02030050163", fixtureBarn)
     private val søknadId = "8eb74ae9-9b41-4fc6-839b-7ecb04a94b73"
     private val søker = Person(personId = "stored-person-id", norskIdent = "02030050163", aktørId = "actor-id")
     private val søknadEntitet = SøknadEntitet(
@@ -110,7 +112,7 @@ internal class PleiepengerSyktBarnAuthorizationUnitTest {
         coEvery { soknadService.hentSøknad(søknadId) } returns søknadEntitet
         coEvery { personService.finnPerson(søknadEntitet.søkerId) } returns søker
         coEvery {
-            pepClient.harSendeInnTilgang(søker.norskIdent, PleiepengerSyktBarnRoutes.Urls.OppdaterEksisterendeSøknad)
+            pepClient.harSendeInnTilgang(identerMedBarn, identerMedBarn, PleiepengerSyktBarnRoutes.Urls.OppdaterEksisterendeSøknad)
         } returns true
         coEvery { azureGraphService.hentIdentTilInnloggetBruker() } returns "caseworker"
         coEvery {
@@ -126,7 +128,7 @@ internal class PleiepengerSyktBarnAuthorizationUnitTest {
 
         assertThat(response.statusCode()).isEqualTo(HttpStatus.OK)
         coVerify(exactly = 1) {
-            pepClient.harSendeInnTilgang(søker.norskIdent, PleiepengerSyktBarnRoutes.Urls.OppdaterEksisterendeSøknad)
+            pepClient.harSendeInnTilgang(identerMedBarn, identerMedBarn, PleiepengerSyktBarnRoutes.Urls.OppdaterEksisterendeSøknad)
         }
         coVerify(exactly = 1) {
             mappeService.utfyllendeInnsendingPsb(
@@ -144,7 +146,7 @@ internal class PleiepengerSyktBarnAuthorizationUnitTest {
         coEvery { soknadService.hentSøknad(søknadId) } returns søknadEntitet
         coEvery { personService.finnPerson(søknadEntitet.søkerId) } returns søker
         coEvery {
-            pepClient.harSendeInnTilgang(søker.norskIdent, PleiepengerSyktBarnRoutes.Urls.ValiderSøknad)
+            pepClient.harSendeInnTilgang(identerMedBarn, identerMedBarn, PleiepengerSyktBarnRoutes.Urls.ValiderSøknad)
         } returns true
         coEvery { azureGraphService.hentIdentTilInnloggetBruker() } returns "caseworker"
         coEvery {
@@ -159,7 +161,7 @@ internal class PleiepengerSyktBarnAuthorizationUnitTest {
 
         assertThat(response.statusCode()).isEqualTo(HttpStatus.ACCEPTED)
         coVerify(exactly = 1) {
-            pepClient.harSendeInnTilgang(søker.norskIdent, PleiepengerSyktBarnRoutes.Urls.ValiderSøknad)
+            pepClient.harSendeInnTilgang(identerMedBarn, identerMedBarn, PleiepengerSyktBarnRoutes.Urls.ValiderSøknad)
         }
         coVerify(exactly = 1) {
             mappeService.utfyllendeInnsendingPsb(
@@ -176,7 +178,7 @@ internal class PleiepengerSyktBarnAuthorizationUnitTest {
         coEvery { soknadService.hentSøknad(søknadId) } returns søknadEntitet
         coEvery { personService.finnPerson(søknadEntitet.søkerId) } returns søker
         coEvery {
-            pepClient.harSendeInnTilgang(søker.norskIdent, PleiepengerSyktBarnRoutes.Urls.ValiderSøknad)
+            pepClient.harSendeInnTilgang(identerMedBarn, identerMedBarn, PleiepengerSyktBarnRoutes.Urls.ValiderSøknad)
         } returns true
         coEvery { azureGraphService.hentIdentTilInnloggetBruker() } returns "caseworker"
         coEvery {

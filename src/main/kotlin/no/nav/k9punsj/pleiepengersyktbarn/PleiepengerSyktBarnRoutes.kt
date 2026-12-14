@@ -83,6 +83,7 @@ internal class PleiepengerSyktBarnRoutes(
                 val søknad = request.mapNySøknad()
                 innlogget.harInnloggetBrukerTilgangTilÅSendeInn(
                     fnr = søknad.norskIdent,
+                    relaterte = listOf(søknad.pleietrengendeIdent),
                     url = Urls.NySøknad
                 )?.let { return@RequestContext it }
 

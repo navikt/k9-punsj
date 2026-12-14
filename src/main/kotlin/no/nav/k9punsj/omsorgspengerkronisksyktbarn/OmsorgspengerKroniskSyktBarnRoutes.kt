@@ -62,6 +62,7 @@ internal class OmsorgspengerKroniskSyktBarnRoutes(
                 val nySøknad = request.mapNySøknad()
                 innlogget.harInnloggetBrukerTilgangTilÅSendeInn(
                     fnr = nySøknad.norskIdent,
+                    relaterte = listOf(nySøknad.pleietrengendeIdent),
                     url = Urls.NySøknad
                 )?.let { return@RequestContext it }
 

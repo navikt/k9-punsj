@@ -37,11 +37,14 @@ internal class PleiepengerSyktBarnAuthorizationTest : AbstractContainerBaseTest(
 
     private val søknadTypeUri = "pleiepenger-sykt-barn-soknad"
     private val norskIdent = "02030050163"
+    private val identerMedBarn = listOf(norskIdent, "22222222222")
 
     @BeforeEach
     fun configureAuthorization() {
         coEvery { pepClient.harLesetilgang(any(), any()) } returns true
         coEvery { pepClient.harSendeInnTilgang(any(), any()) } returns true
+        coEvery { pepClient.harLesetilgang(any<List<String>>(), any(), any()) } returns true
+        coEvery { pepClient.harSendeInnTilgang(any<List<String>>(), any(), any()) } returns true
         coEvery { k9SakService.hentPerioderSomFinnesIK9ForSaksnummer(any()) } returns emptyList()
     }
 
@@ -119,10 +122,7 @@ internal class PleiepengerSyktBarnAuthorizationTest : AbstractContainerBaseTest(
         val søknadId = opprettUtkast(førsteJournalpost)
         val lagretFør = soknadRepository.hentSøknad(søknadId)!!
         coEvery {
-            pepClient.harSendeInnTilgang(
-                norskIdent,
-                PleiepengerSyktBarnRoutes.Urls.OppdaterEksisterendeSøknad
-            )
+            pepClient.harSendeInnTilgang(identerMedBarn, identerMedBarn, PleiepengerSyktBarnRoutes.Urls.OppdaterEksisterendeSøknad)
         } returns false
         val søknad = LesFraFilUtil.søknadFraFrontend().apply {
             put("soekerId", "02020050134")
@@ -143,10 +143,7 @@ internal class PleiepengerSyktBarnAuthorizationTest : AbstractContainerBaseTest(
         assertThat(lagretEtter.journalposter).isEqualTo(lagretFør.journalposter)
         assertThat(journalpostRepository.hentHvis(nyJournalpost)).isNull()
         coVerify(exactly = 1) {
-            pepClient.harSendeInnTilgang(
-                norskIdent,
-                PleiepengerSyktBarnRoutes.Urls.OppdaterEksisterendeSøknad
-            )
+            pepClient.harSendeInnTilgang(identerMedBarn, identerMedBarn, PleiepengerSyktBarnRoutes.Urls.OppdaterEksisterendeSøknad)
         }
     }
 
@@ -156,7 +153,7 @@ internal class PleiepengerSyktBarnAuthorizationTest : AbstractContainerBaseTest(
         val søknadId = opprettUtkast(førsteJournalpost)
         val lagretFør = soknadRepository.hentSøknad(søknadId)!!
         coEvery {
-            pepClient.harSendeInnTilgang(norskIdent, PleiepengerSyktBarnRoutes.Urls.ValiderSøknad)
+            pepClient.harSendeInnTilgang(identerMedBarn, identerMedBarn, PleiepengerSyktBarnRoutes.Urls.ValiderSøknad)
         } returns false
         val søknad = valideringssøknad(søknadId, "02020050134")
 
@@ -175,7 +172,7 @@ internal class PleiepengerSyktBarnAuthorizationTest : AbstractContainerBaseTest(
             k9SakService.hentPerioderSomFinnesIK9ForSaksnummer(any())
         }
         coVerify(exactly = 1) {
-            pepClient.harSendeInnTilgang(norskIdent, PleiepengerSyktBarnRoutes.Urls.ValiderSøknad)
+            pepClient.harSendeInnTilgang(identerMedBarn, identerMedBarn, PleiepengerSyktBarnRoutes.Urls.ValiderSøknad)
         }
     }
 
@@ -211,14 +208,14 @@ internal class PleiepengerSyktBarnAuthorizationTest : AbstractContainerBaseTest(
             .jsonPath("$.soekerId").isEqualTo(norskIdent)
 
         coVerify(exactly = 1) {
-            pepClient.harSendeInnTilgang(norskIdent, PleiepengerSyktBarnRoutes.Urls.OppdaterEksisterendeSøknad)
+            pepClient.harSendeInnTilgang(identerMedBarn, identerMedBarn, PleiepengerSyktBarnRoutes.Urls.OppdaterEksisterendeSøknad)
         }
         assertThat(soknadRepository.hentSøknad(søknadId)!!.søknad!!["soekerId"]).isEqualTo(norskIdent)
 
         validerSøknad(søknad)
             .expectStatus().isAccepted
         coVerify(exactly = 1) {
-            pepClient.harSendeInnTilgang(norskIdent, PleiepengerSyktBarnRoutes.Urls.ValiderSøknad)
+            pepClient.harSendeInnTilgang(identerMedBarn, identerMedBarn, PleiepengerSyktBarnRoutes.Urls.ValiderSøknad)
         }
         assertThat(soknadRepository.hentSøknad(søknadId)!!.søknad!!["soekerId"]).isEqualTo(norskIdent)
     }

@@ -77,6 +77,7 @@ internal class PleiepengerLivetsSluttfaseRoutes(
                 val opprettNySøknad = request.mapNySøknad()
                 innlogget.harInnloggetBrukerTilgangTilÅSendeInn(
                     fnr = opprettNySøknad.norskIdent,
+                    relaterte = listOf(opprettNySøknad.pleietrengendeIdent),
                     url = Urls.NySøknad
                 )?.let { return@RequestContext it }
 

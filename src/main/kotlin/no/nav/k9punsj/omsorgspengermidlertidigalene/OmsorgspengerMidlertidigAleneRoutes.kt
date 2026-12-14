@@ -63,6 +63,7 @@ internal class OmsorgspengerMidlertidigAleneRoutes(
                 val opprettNySøknad = request.mapNySøknad()
                 innlogget.harInnloggetBrukerTilgangTilÅSendeInn(
                     fnr = opprettNySøknad.norskIdent,
+                    relaterte = opprettNySøknad.barn.map { it.norskIdent } + opprettNySøknad.annenPart,
                     url = Urls.NySøknad
                 )?.let { return@RequestContext it }
 

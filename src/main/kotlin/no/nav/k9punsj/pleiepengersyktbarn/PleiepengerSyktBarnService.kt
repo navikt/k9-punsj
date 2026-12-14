@@ -15,11 +15,15 @@ import no.nav.k9punsj.felles.dto.Matchfagsak
 import no.nav.k9punsj.felles.dto.OpprettNySøknad
 import no.nav.k9punsj.felles.dto.PeriodeDto
 import no.nav.k9punsj.felles.dto.SendSøknad
+import no.nav.k9punsj.felles.dto.SøknadEntitet
 import no.nav.k9punsj.felles.dto.SøknadFeil
 import no.nav.k9punsj.felles.dto.hentUtJournalposter
 import no.nav.k9punsj.integrasjoner.k9sak.K9SakService
 import no.nav.k9punsj.journalpost.JournalpostService
+import no.nav.k9punsj.tilgangskontroll.SøknadPersoner
 import no.nav.k9punsj.tilgangskontroll.abac.IPepClient
+import no.nav.k9punsj.tilgangskontroll.harLesetilgangTilPersoner
+import no.nav.k9punsj.tilgangskontroll.harSendeInnTilgangTilPersoner
 import no.nav.k9punsj.tilgangskontroll.azuregraph.IAzureGraphService
 import no.nav.k9punsj.utils.ServerRequestUtils.søknadLocationUri
 import org.slf4j.LoggerFactory
@@ -75,7 +79,8 @@ internal class PleiepengerSyktBarnService(
                 .buildAndAwait()
 
         val søker = personService.finnPerson(søknad.søkerId)
-        if (!pepClient.harLesetilgang(søker.norskIdent, PleiepengerSyktBarnRoutes.Urls.HenteSøknad)) {
+        val identer = SøknadPersoner.alle(søker.norskIdent, lagredeRelaterteIdenter(søknad))
+        if (!pepClient.harLesetilgangTilPersoner(identer, PleiepengerSyktBarnRoutes.Urls.HenteSøknad)) {
             return ikkeTilgang()
         }
 
@@ -92,7 +97,12 @@ internal class PleiepengerSyktBarnService(
         val søknadEntitet = soknadService.hentSøknad(søknad.soeknadId)
             ?: throw NullPointerException()
         val søker = personService.finnPerson(søknadEntitet.søkerId)
-        if (!pepClient.harSendeInnTilgang(søker.norskIdent, PleiepengerSyktBarnRoutes.Urls.OppdaterEksisterendeSøknad)) {
+        val identer = SøknadPersoner.alle(
+            søker.norskIdent,
+            lagredeRelaterteIdenter(søknadEntitet),
+            innsendteRelaterteIdenter(søknad)
+        )
+        if (!pepClient.harSendeInnTilgangTilPersoner(identer, PleiepengerSyktBarnRoutes.Urls.OppdaterEksisterendeSøknad)) {
             return ikkeTilgang()
         }
         val søknadForSøker = søknad.copy(soekerId = søker.norskIdent)
@@ -129,7 +139,8 @@ internal class PleiepengerSyktBarnService(
             )
 
         val søker = personService.finnPerson(søknadEntitet.søkerId)
-        if (!pepClient.harSendeInnTilgang(søker.norskIdent, PleiepengerSyktBarnRoutes.Urls.SendEksisterendeSøknad) ||
+        val identer = SøknadPersoner.alle(søker.norskIdent, lagredeRelaterteIdenter(søknadEntitet))
+        if (!pepClient.harSendeInnTilgangTilPersoner(identer, PleiepengerSyktBarnRoutes.Urls.SendEksisterendeSøknad) ||
             sendSøknad.norskIdent != søker.norskIdent
         ) {
             return ikkeTilgang()
@@ -236,7 +247,12 @@ internal class PleiepengerSyktBarnService(
             )
 
         val søker = personService.finnPerson(søknadEntitet.søkerId)
-        if (!pepClient.harSendeInnTilgang(søker.norskIdent, PleiepengerSyktBarnRoutes.Urls.ValiderSøknad)) {
+        val identer = SøknadPersoner.alle(
+            søker.norskIdent,
+            lagredeRelaterteIdenter(søknadEntitet),
+            innsendteRelaterteIdenter(soknadTilValidering)
+        )
+        if (!pepClient.harSendeInnTilgangTilPersoner(identer, PleiepengerSyktBarnRoutes.Urls.ValiderSøknad)) {
             return ikkeTilgang()
         }
         val søknadForSøker = soknadTilValidering.copy(soekerId = søker.norskIdent)
@@ -289,6 +305,12 @@ internal class PleiepengerSyktBarnService(
             .json()
             .bodyValueAndAwait(søknad)
     }
+
+    private fun lagredeRelaterteIdenter(søknad: SøknadEntitet): List<String> =
+        SøknadPersoner.identer(søknad.søknad?.let { objectMapper.valueToTree<JsonNode>(it) }, "barn")
+
+    private fun innsendteRelaterteIdenter(søknad: PleiepengerSyktBarnSøknadDto): List<String> =
+        SøknadPersoner.identer(objectMapper.valueToTree<JsonNode>(søknad), "barn")
 
     private suspend fun ikkeTilgang(): ServerResponse =
         ServerResponse

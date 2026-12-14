@@ -74,8 +74,8 @@ internal class RemainingSoknadAuthorizationTest : AbstractContainerBaseTest() {
 
     @BeforeEach
     fun allowReadsAndWrites() {
-        coEvery { pepClient.harLesetilgang(any<String>(), any()) } returns true
-        coEvery { pepClient.harSendeInnTilgang(any<String>(), any()) } returns true
+        stubLesetilgang(true)
+        stubSendInnTilgang(true)
         coEvery { k9SakService.hentPerioderSomFinnesIK9ForSaksnummer(any()) } returns emptyList()
     }
 
@@ -105,15 +105,13 @@ internal class RemainingSoknadAuthorizationTest : AbstractContainerBaseTest() {
                     .jsonPath("$.soeknadId").isEqualTo(case.søknadId)
                     .jsonPath("$.soekerId").isEqualTo(norskIdent)
 
-                coVerify(exactly = 1) {
-                    pepClient.harLesetilgang(norskIdent, case.readPath)
-                }
+                verifiserLesetilgang(case.relaterte, case.readPath)
             }
         }
 
     @Test
     fun `Avvist lesing av enkeltsøknad avslører ikke søknaden`(): Unit = runBlocking {
-        coEvery { pepClient.harLesetilgang(any<String>(), any()) } returns false
+        stubLesetilgang(false)
         createApplications().forEach { case ->
             webTestClient.get()
                 .uri("/api${case.readPath.substringBefore("/{")}/${case.søknadId}")
@@ -125,16 +123,14 @@ internal class RemainingSoknadAuthorizationTest : AbstractContainerBaseTest() {
                     assertThat(it.responseBody).doesNotContain(norskIdent, case.søknadId)
                 }
 
-            coVerify(exactly = 1) {
-                pepClient.harLesetilgang(norskIdent, case.readPath)
-            }
+            verifiserLesetilgang(case.relaterte, case.readPath)
         }
     }
 
     @Test
     fun `Avviste skriveoperasjoner endrer ingen data og gir ingen sideeffekter for alle gjenværende søknadstyper`(): Unit =
         runBlocking {
-            coEvery { pepClient.harSendeInnTilgang(any<String>(), any()) } returns false
+            stubSendInnTilgang(false)
             val cases = createApplications()
             cases.forEach { case ->
                 markPreviousSaksbehandler(case.søknadId)
@@ -158,12 +154,8 @@ internal class RemainingSoknadAuthorizationTest : AbstractContainerBaseTest() {
 
                 assertUnchanged(case.søknadId, before)
                 assertThat(journalpostRepository.journalpostIkkeEksisterer(newJournalpostId)).isTrue
-                coVerify(exactly = 1) {
-                    pepClient.harSendeInnTilgang(norskIdent, case.updatePath)
-                }
-                coVerify(exactly = 1) {
-                    pepClient.harSendeInnTilgang(norskIdent, case.validationPath)
-                }
+                verifiserSendInnTilgang(case.relaterte, case.updatePath)
+                verifiserSendInnTilgang(case.relaterte, case.validationPath)
             }
             coVerify { k9SakService wasNot Called }
         }
@@ -196,9 +188,7 @@ internal class RemainingSoknadAuthorizationTest : AbstractContainerBaseTest() {
                 val journalpost = journalpostRepository.hentHvis(newJournalpostId)
                 assertThat(journalpost).isNotNull
                 assertThat(journalpost!!.aktørId).isEqualTo(aktørId)
-                coVerify(exactly = 1) {
-                    pepClient.harSendeInnTilgang(norskIdent, case.updatePath)
-                }
+                verifiserSendInnTilgang(case.relaterte, case.updatePath)
             }
         }
 
@@ -267,9 +257,7 @@ internal class RemainingSoknadAuthorizationTest : AbstractContainerBaseTest() {
         assertThat(persistedDraft.kurs).isNotNull
         assertThat(persistedDraft.kurs).isEqualTo(validDraft.kurs)
         assertThat(persisted.endret_av).isNotEqualTo(before.endret_av)
-        coVerify(exactly = 1) {
-            pepClient.harSendeInnTilgang(norskIdent, OpplaeringspengerRoutes.Urls.ValiderSøknad)
-        }
+        verifiserSendInnTilgang(listOf(pleietrengendeIdent, "22222222222"), OpplaeringspengerRoutes.Urls.ValiderSøknad)
     }
 
     @Test
@@ -328,7 +316,8 @@ internal class RemainingSoknadAuthorizationTest : AbstractContainerBaseTest() {
                 søknadId = created.søknadId,
                 ident = ident,
                 validationPath = OmsorgspengerMidlertidigAleneRoutes.Urls.ValiderSøknad,
-                draft = draft
+                draft = draft,
+                forventedeRelaterte = listOf("22222222222", "33333333333", "44444444444")
             )
         }
 
@@ -353,7 +342,8 @@ internal class RemainingSoknadAuthorizationTest : AbstractContainerBaseTest() {
                 søknadId = created.søknadId,
                 ident = ident,
                 validationPath = OmsorgspengerAleneOmsorgRoutes.Urls.ValiderSøknad,
-                draft = draft
+                draft = draft,
+                forventedeRelaterte = listOf("22222222222")
             )
         }
 
@@ -361,7 +351,8 @@ internal class RemainingSoknadAuthorizationTest : AbstractContainerBaseTest() {
         søknadId: String,
         ident: String,
         validationPath: String,
-        draft: MutableMap<String, Any?>
+        draft: MutableMap<String, Any?>,
+        forventedeRelaterte: List<String>
     ) {
         markPreviousSaksbehandler(søknadId)
         val before = soknadRepository.hentSøknad(søknadId)!!
@@ -381,7 +372,7 @@ internal class RemainingSoknadAuthorizationTest : AbstractContainerBaseTest() {
             .jsonPath("$.søker.norskIdentitetsnummer").isEqualTo(ident)
 
         assertUnchanged(søknadId, before)
-        coVerify(exactly = 1) { pepClient.harSendeInnTilgang(ident, validationPath) }
+        verifiserSendInnTilgang(forventedeRelaterte, validationPath, ident)
     }
 
     private fun fixtureDraft(
@@ -442,7 +433,7 @@ internal class RemainingSoknadAuthorizationTest : AbstractContainerBaseTest() {
     }
 
     private fun changeDraftConcurrentlyDuringAuthorization(søknadId: String) {
-        coEvery { pepClient.harSendeInnTilgang(norskIdent, any()) } coAnswers {
+        val endreUtkast: suspend () -> Boolean = {
             val current = soknadRepository.hentSøknad(søknadId)!!
             soknadRepository.oppdaterSøknad(
                 current.copy(
@@ -453,6 +444,36 @@ internal class RemainingSoknadAuthorizationTest : AbstractContainerBaseTest() {
                 )
             )
             true
+        }
+        coEvery { pepClient.harSendeInnTilgang(any<String>(), any()) } coAnswers { endreUtkast() }
+        coEvery { pepClient.harSendeInnTilgang(any<List<String>>(), any(), any()) } coAnswers { endreUtkast() }
+    }
+
+    private fun stubLesetilgang(tilgang: Boolean) {
+        coEvery { pepClient.harLesetilgang(any<String>(), any()) } returns tilgang
+        coEvery { pepClient.harLesetilgang(any<List<String>>(), any(), any()) } returns tilgang
+    }
+
+    private fun stubSendInnTilgang(tilgang: Boolean) {
+        coEvery { pepClient.harSendeInnTilgang(any<String>(), any()) } returns tilgang
+        coEvery { pepClient.harSendeInnTilgang(any<List<String>>(), any(), any()) } returns tilgang
+    }
+
+    private fun verifiserLesetilgang(relaterte: List<String>, url: String) {
+        val identer = listOf(norskIdent) + relaterte
+        if (relaterte.isEmpty()) {
+            coVerify(exactly = 1) { pepClient.harLesetilgang(norskIdent, url) }
+        } else {
+            coVerify(exactly = 1) { pepClient.harLesetilgang(identer, identer, url) }
+        }
+    }
+
+    private fun verifiserSendInnTilgang(relaterte: List<String>, url: String, søker: String = norskIdent) {
+        val identer = listOf(søker) + relaterte
+        if (relaterte.isEmpty()) {
+            coVerify(exactly = 1) { pepClient.harSendeInnTilgang(søker, url) }
+        } else {
+            coVerify(exactly = 1) { pepClient.harSendeInnTilgang(identer, identer, url) }
         }
     }
 
@@ -508,14 +529,16 @@ internal class RemainingSoknadAuthorizationTest : AbstractContainerBaseTest() {
                 PleiepengerLivetsSluttfaseRoutes.Urls.HenteSøknad,
                 PleiepengerLivetsSluttfaseRoutes.Urls.OppdaterEksisterendeSøknad,
                 PleiepengerLivetsSluttfaseRoutes.Urls.ValiderSøknad,
-                mapper.convertValue<PleiepengerLivetsSluttfaseSøknadDto>(pls.søknad!!).copy(soekerId = forgedIdent)
+                mapper.convertValue<PleiepengerLivetsSluttfaseSøknadDto>(pls.søknad!!).copy(soekerId = forgedIdent),
+                listOf(pleietrengendeIdent)
             ),
             AuthorizationCase(
                 olp.søknadId,
                 OpplaeringspengerRoutes.Urls.HenteSøknad,
                 OpplaeringspengerRoutes.Urls.OppdaterEksisterendeSøknad,
                 OpplaeringspengerRoutes.Urls.ValiderSøknad,
-                mapper.convertValue<OpplaeringspengerSøknadDto>(olp.søknad!!).copy(soekerId = forgedIdent)
+                mapper.convertValue<OpplaeringspengerSøknadDto>(olp.søknad!!).copy(soekerId = forgedIdent),
+                listOf(pleietrengendeIdent)
             ),
             AuthorizationCase(
                 oms.søknadId,
@@ -536,21 +559,24 @@ internal class RemainingSoknadAuthorizationTest : AbstractContainerBaseTest() {
                 OmsorgspengerKroniskSyktBarnRoutes.Urls.HenteSøknad,
                 OmsorgspengerKroniskSyktBarnRoutes.Urls.OppdaterEksisterendeSøknad,
                 OmsorgspengerKroniskSyktBarnRoutes.Urls.ValiderSøknad,
-                mapper.convertValue<OmsorgspengerKroniskSyktBarnSøknadDto>(omsKsb.søknad!!).copy(soekerId = forgedIdent)
+                mapper.convertValue<OmsorgspengerKroniskSyktBarnSøknadDto>(omsKsb.søknad!!).copy(soekerId = forgedIdent),
+                listOf(pleietrengendeIdent)
             ),
             AuthorizationCase(
                 omsMa.søknadId,
                 OmsorgspengerMidlertidigAleneRoutes.Urls.HenteSøknad,
                 OmsorgspengerMidlertidigAleneRoutes.Urls.OppdaterEksisterendeSøknad,
                 OmsorgspengerMidlertidigAleneRoutes.Urls.ValiderSøknad,
-                mapper.convertValue<OmsorgspengerMidlertidigAleneSøknadDto>(omsMa.søknad!!).copy(soekerId = forgedIdent)
+                mapper.convertValue<OmsorgspengerMidlertidigAleneSøknadDto>(omsMa.søknad!!).copy(soekerId = forgedIdent),
+                listOf(pleietrengendeIdent)
             ),
             AuthorizationCase(
                 omsAo.søknadId,
                 OmsorgspengerAleneOmsorgRoutes.Urls.HenteSøknad,
                 OmsorgspengerAleneOmsorgRoutes.Urls.OppdaterEksisterendeSøknad,
                 OmsorgspengerAleneOmsorgRoutes.Urls.ValiderSøknad,
-                mapper.convertValue<OmsorgspengerAleneOmsorgSøknadDto>(omsAo.søknad!!).copy(soekerId = forgedIdent)
+                mapper.convertValue<OmsorgspengerAleneOmsorgSøknadDto>(omsAo.søknad!!).copy(soekerId = forgedIdent),
+                listOf(pleietrengendeIdent)
             )
         )
     }
@@ -560,6 +586,7 @@ internal class RemainingSoknadAuthorizationTest : AbstractContainerBaseTest() {
         val readPath: String,
         val updatePath: String,
         val validationPath: String,
-        val requestBody: Any
+        val requestBody: Any,
+        val relaterte: List<String> = emptyList()
     )
 }
