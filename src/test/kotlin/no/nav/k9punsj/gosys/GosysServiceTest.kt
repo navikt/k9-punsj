@@ -119,6 +119,17 @@ internal class GosysServiceTest {
         coVerify(exactly = 0) { oppgaveGateway.opprettOppgave(any(), any(), any()) }
     }
 
+    @Test
+    fun `journalpost som ikke finnes ved oppslag av bruker gir not found og oppretter ikke oppgave`(): Unit = runBlocking {
+        mockJournalpost(bruker = null)
+        coEvery { journalpostService.hentSafJournalPost(journalpostId) } returns null
+
+        val response = gosysService.opprettJournalforingsOppgave(request(bekreftetAvvikendePerson = false))
+
+        assertThat(response.statusCode().value()).isEqualTo(HttpStatus.NOT_FOUND.value())
+        coVerify(exactly = 0) { oppgaveGateway.opprettOppgave(any(), any(), any()) }
+    }
+
     private fun mockJournalpost(
         bruker: SafDtos.Bruker?,
         avsenderMottaker: SafDtos.AvsenderMottaker? = null

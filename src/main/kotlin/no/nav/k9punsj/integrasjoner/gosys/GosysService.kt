@@ -63,7 +63,10 @@ internal class GosysService(
 
         val aktørid = hentIdenter.identer[0].ident
 
-        val journalpostBruker = journalpostService.hentSafJournalPost(oppgaveRequest.journalpostId)?.bruker
+        val safJournalpost = journalpostService.hentSafJournalPost(oppgaveRequest.journalpostId)
+            ?: return ServerResponse.status(HttpStatus.NOT_FOUND).buildAndAwait()
+                .also { logger.warn("Kunne ikke finne journalpost med id {}", oppgaveRequest.journalpostId) }
+        val journalpostBruker = safJournalpost.bruker
 
         if (personAvvikerFraJournalpost(journalpostBruker, oppgaveRequest.norskIdent, aktørid)) {
             if (!oppgaveRequest.bekreftetAvvikendePerson) {
