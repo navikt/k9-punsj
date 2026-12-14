@@ -40,6 +40,10 @@ internal class GosysOpenApi {
                 responseCode = "404",
                 description = "Eksisterer ikke"
             ),
+            ApiResponse(
+                responseCode = "409",
+                description = "Journalposten støttes ikke, eller valgt person avviker fra bruker på journalposten uten at bekreftetAvvikendePerson er satt"
+            ),
 
             ApiResponse(
                 responseCode = "500",
