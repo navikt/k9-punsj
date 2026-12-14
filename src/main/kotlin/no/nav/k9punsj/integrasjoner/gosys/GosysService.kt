@@ -124,7 +124,7 @@ internal class GosysService(
         val (journalpostIdent, journalpostAktørId) = when (journalpostBruker?.type) {
             SafDtos.BrukerType.FNR.name -> journalpostBruker?.id to null
             SafDtos.BrukerType.AKTOERID.name -> null to journalpostBruker?.id
-            else -> null to null
+            else -> return journalpostBruker?.id != null
         }
 
         if (journalpostIdent == null && journalpostAktørId == null) return false
