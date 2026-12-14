@@ -3,13 +3,6 @@ package no.nav.k9punsj.akjonspunkter
 import com.fasterxml.jackson.module.kotlin.readValue
 import kotlinx.coroutines.runBlocking
 import no.nav.k9punsj.AbstractContainerBaseTest
-import no.nav.k9punsj.domenetjenester.SoknadService
-import no.nav.k9punsj.domenetjenester.repository.BunkeRepository
-import no.nav.k9punsj.domenetjenester.repository.MappeRepository
-import no.nav.k9punsj.domenetjenester.repository.PersonRepository
-import no.nav.k9punsj.domenetjenester.repository.SøknadRepository
-import no.nav.k9punsj.felles.PunsjFagsakYtelseType
-import no.nav.k9punsj.felles.dto.SøknadEntitet
 import no.nav.k9punsj.fordel.FordelPunsjEventDto
 import no.nav.k9punsj.integrasjoner.k9losapi.PunsjEventDto
 import no.nav.k9punsj.integrasjoner.dokarkiv.DokarkivGateway
@@ -46,25 +39,10 @@ internal class AksjonspunktServiceImplTest: AbstractContainerBaseTest() {
     private lateinit var k9SakService: K9SakService
 
     @Autowired
-    private lateinit var soknadService: SoknadService
-
-    @Autowired
     private lateinit var aksjonspunktService: AksjonspunktServiceImpl
 
     @Autowired
     private lateinit var aksjonspunktRepository: AksjonspunktRepository
-
-    @Autowired
-    private lateinit var mappeRepository: MappeRepository
-
-    @Autowired
-    private lateinit var bunkeRepository: BunkeRepository
-
-    @Autowired
-    private lateinit var søknadRepository: SøknadRepository
-
-    @Autowired
-    private lateinit var personRepository: PersonRepository
 
     @Autowired
     private lateinit var journalpostService: JournalpostService
@@ -93,7 +71,7 @@ internal class AksjonspunktServiceImplTest: AbstractContainerBaseTest() {
         assertThat(hentAlleAksjonspunkter).hasSize(1)
 
         Mockito.doNothing().`when`(hendelseProducer).sendMedOnSuccess(topicName = captureString(topicCaptor), data = captureString(valueCaptor), key = captureString(keyCaptor), onSuccess = captureFun(anyCaptor))
-        aksjonspunktService.settPåVentOgSendTilLos(melding.journalpostId, "21707da8-a13b-4927-8776-c53399727b29")
+        aksjonspunktService.settPåVentOgSendTilLos(melding.journalpostId, null)
 
         val value = valueCaptor.value
         val verdiFraKafka = objectMapper().readValue<PunsjEventDto>(value)
@@ -105,7 +83,6 @@ internal class AksjonspunktServiceImplTest: AbstractContainerBaseTest() {
         val barnetsAktørId = "235612324"
         val morsAktørId = "1253124234"
         val journalpostId = "294523"
-        val søknadId = "21707da8-a13b-4927-8776-c53399727b29"
 
         val melding = FordelPunsjEventDto(aktørId = barnetsAktørId, journalpostId = journalpostId, type = "test", ytelse = "test")
 
@@ -128,13 +105,8 @@ internal class AksjonspunktServiceImplTest: AbstractContainerBaseTest() {
         val hentAlleAksjonspunkter = aksjonspunktRepository.hentAlleAksjonspunkter(melding.journalpostId)
         assertThat(hentAlleAksjonspunkter).hasSize(1)
 
-        val person = personRepository.lagre("2123245", morsAktørId)
-        val mappeId = mappeRepository.opprettEllerHentMappeForPerson(person.personId)
-        val bunkeId = bunkeRepository.opprettEllerHentBunkeForFagsakType(mappeId, PunsjFagsakYtelseType.PLEIEPENGER_SYKT_BARN)
-        søknadRepository.opprettSøknad(SøknadEntitet(søknadId, bunkeId, person.personId))
-
         Mockito.doNothing().`when`(hendelseProducer).sendMedOnSuccess(topicName = captureString(topicCaptor), data = captureString(valueCaptor), key = captureString(keyCaptor), onSuccess = captureFun(anyCaptor))
-        aksjonspunktService.settPåVentOgSendTilLos(melding.journalpostId, søknadId)
+        aksjonspunktService.settPåVentOgSendTilLos(melding.journalpostId, VentLosIdentiteter(morsAktørId, null))
 
         val value = valueCaptor.value
         val verdiFraKafka = objectMapper().readValue<PunsjEventDto>(value)

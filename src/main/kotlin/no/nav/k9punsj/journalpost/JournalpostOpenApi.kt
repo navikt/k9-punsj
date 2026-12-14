@@ -231,6 +231,10 @@ internal class JournalpostOpenApi {
                 description = "Denne journalposten har allerede blitt lukket"
             ),
             ApiResponse(
+                responseCode = "403",
+                description = "Innlogget bruker har ikke drifttilgang i sif-abac-pdp. Ingenting endres"
+            ),
+            ApiResponse(
                 responseCode = "404",
                 description = "Journalpost eksisterer ikke i punsj"
             )
@@ -256,6 +260,10 @@ internal class JournalpostOpenApi {
             ApiResponse(
                 responseCode = "400",
                 description = "Alle journalposter har allerede blitt lukket i punsj, eller alle er åpne i SAF"
+            ),
+            ApiResponse(
+                responseCode = "403",
+                description = "Innlogget bruker har ikke drifttilgang i sif-abac-pdp. Ingenting endres"
             ),
             ApiResponse(
                 responseCode = "404",
@@ -359,6 +367,10 @@ internal class JournalpostOpenApi {
             ApiResponse(
                 responseCode = "400",
                 description = "Journalpost i saf er ikke ferdigstilt, kan ikke lukke los oppgave. Den må håndteres i punsj først."
+            ),
+            ApiResponse(
+                responseCode = "403",
+                description = "Innlogget bruker har ikke drifttilgang i sif-abac-pdp. Ingenting endres"
             ),
             ApiResponse(
                 responseCode = "404",

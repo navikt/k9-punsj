@@ -13,6 +13,7 @@ import no.nav.k9punsj.integrasjoner.dokarkiv.DokarkivGateway
 import no.nav.k9punsj.integrasjoner.dokarkiv.SafDtos
 import no.nav.k9punsj.journalpost.dto.ResultatDto
 import no.nav.k9punsj.tilgangskontroll.AuthenticationHandler
+import no.nav.k9punsj.tilgangskontroll.abac.IPepClient
 import no.nav.k9punsj.tilgangskontroll.azuregraph.IAzureGraphService
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
@@ -30,6 +31,7 @@ internal class JournalpostDriftRoutes(
     private val aksjonspunktRepository: AksjonspunktRepository,
     private val dokarkivGateway: DokarkivGateway,
     private val azureGraphService: IAzureGraphService,
+    private val pepClient: IPepClient,
 ) {
 
     private companion object {
@@ -77,6 +79,11 @@ internal class JournalpostDriftRoutes(
 
         GET("/api${Urls.LukkJournalpostDebugg}") { request ->
             RequestContext(currentCoroutineContext(), request) {
+                if (!pepClient.harDriftTilgang()) {
+                    return@RequestContext ServerResponse
+                        .status(HttpStatus.FORBIDDEN)
+                        .bodyValueAndAwait("Kun drift har lov til å lukke journalposter på denne måten.")
+                }
                 val journalpostId = request.journalpostId()
                 val enhet = azureGraphService.hentEnhetForInnloggetBruker().trimIndent().take(4)
 
@@ -116,6 +123,11 @@ internal class JournalpostDriftRoutes(
 
         POST("/api${Urls.LukkJournalposterDebugg}") { request ->
             RequestContext(currentCoroutineContext(), request) {
+                if (!pepClient.harDriftTilgang()) {
+                    return@RequestContext ServerResponse
+                        .status(HttpStatus.FORBIDDEN)
+                        .bodyValueAndAwait("Kun drift har lov til å lukke journalposter på denne måten.")
+                }
                 val journalpostIder = request.journalpostIder().journalpostIder.toSet()
 
                 val punsjJper = journalpostService.hentHvisJournalpostMedIder(journalpostIder.toList())
@@ -307,6 +319,11 @@ internal class JournalpostDriftRoutes(
 
         GET("/api${Urls.LukkLosOppgave}") { request ->
             RequestContext(currentCoroutineContext(), request) {
+                if (!pepClient.harDriftTilgang()) {
+                    return@RequestContext ServerResponse
+                        .status(HttpStatus.FORBIDDEN)
+                        .bodyValueAndAwait("Kun drift har lov til å lukke los-oppgaver på denne måten.")
+                }
                 val journalpostId = request.journalpostId()
 
                 val journalpost = journalpostService.hentHvisJournalpostMedId(journalpostId)
