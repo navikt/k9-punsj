@@ -132,6 +132,13 @@ internal class OmsorgspengerKroniskSyktBarnService(
         val søknadEntitet = soknadService.hentSøknad(sendSøknad.soeknadId)
             ?: return ServerResponse.badRequest().buildAndAwait()
 
+        val søker = personService.finnPerson(søknadEntitet.søkerId)
+        if (!pepClient.harSendeInnTilgang(søker.norskIdent, OmsorgspengerKroniskSyktBarnRoutes.Urls.SendEksisterendeSøknad) ||
+            sendSøknad.norskIdent != søker.norskIdent
+        ) {
+            return ikkeTilgang()
+        }
+
         try {
             val søknad: OmsorgspengerKroniskSyktBarnSøknadDto =
                 objectMapper.convertValue(søknadEntitet.søknad!!)

@@ -132,6 +132,13 @@ internal class KorrigeringInntektsmeldingService(
         val søknadEntitet = soknadService.hentSøknad(sendSøknad.soeknadId)
             ?: return ServerResponse.badRequest().buildAndAwait()
 
+        val søker = personService.finnPerson(søknadEntitet.søkerId)
+        if (!pepClient.harSendeInnTilgang(søker.norskIdent, "/api${KorrigeringInntektsmeldingRoutes.Urls.SendEksisterendeSøknad}") ||
+            sendSøknad.norskIdent != søker.norskIdent
+        ) {
+            return ikkeTilgang()
+        }
+
         try {
             val søknad: KorrigeringInntektsmeldingDto = objectMapper.convertValue(søknadEntitet.søknad!!)
 

@@ -118,6 +118,13 @@ internal class OpplaeringspengerService(
         val søknadEntitet = soknadService.hentSøknad(sendSøknad.soeknadId)
             ?: return ServerResponse.badRequest().buildAndAwait()
 
+        val søker = personService.finnPerson(søknadEntitet.søkerId)
+        if (!pepClient.harSendeInnTilgang(søker.norskIdent, OpplaeringspengerRoutes.Urls.SendEksisterendeSøknad) ||
+            sendSøknad.norskIdent != søker.norskIdent
+        ) {
+            return ikkeTilgang()
+        }
+
         try {
             val søknad: OpplaeringspengerSøknadDto = objectMapper.convertValue(søknadEntitet.søknad!!)
             val hentPerioderSomFinnesIK9 = henterPerioderSomFinnesIK9sak(søknadEntitet.k9saksnummer)

@@ -80,11 +80,6 @@ internal class OmsorgspengerMidlertidigAleneRoutes(
         POST("/api${Urls.SendEksisterendeSøknad}") { request ->
             RequestContext(currentCoroutineContext(), request) {
                 val sendSøknad = request.mapSendSøknad()
-                innlogget.harInnloggetBrukerTilgangTilÅSendeInn(
-                    fnr = sendSøknad.norskIdent,
-                    url = Urls.SendEksisterendeSøknad
-                )?.let { return@RequestContext it }
-
                 omsorgspengerMidlertidigAleneService.sendEksisterendeSøknad(sendSøknad)
             }
         }

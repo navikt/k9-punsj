@@ -128,6 +128,13 @@ internal class PleiepengerSyktBarnService(
                 detail = "Søknad med id ${sendSøknad.soeknadId} finnes ikke."
             )
 
+        val søker = personService.finnPerson(søknadEntitet.søkerId)
+        if (!pepClient.harSendeInnTilgang(søker.norskIdent, PleiepengerSyktBarnRoutes.Urls.SendEksisterendeSøknad) ||
+            sendSøknad.norskIdent != søker.norskIdent
+        ) {
+            return ikkeTilgang()
+        }
+
         try {
             val søknad: PleiepengerSyktBarnSøknadDto = objectMapper.convertValue(søknadEntitet.søknad!!)
             val hentPerioderSomFinnesIK9 = henterPerioderSomFinnesIK9sak(søknadEntitet.k9saksnummer)

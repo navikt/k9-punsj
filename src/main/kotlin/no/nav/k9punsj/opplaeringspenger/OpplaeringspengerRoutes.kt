@@ -70,11 +70,6 @@ internal class OpplaeringspengerRoutes(
         POST("/api${Urls.SendEksisterendeSøknad}") { request ->
             RequestContext(currentCoroutineContext(), request) {
                 val søknad = request.mapSendSøknad()
-                innlogget.harInnloggetBrukerTilgangTilÅSendeInn(
-                    fnr = søknad.norskIdent,
-                    url = Urls.SendEksisterendeSøknad
-                )?.let { return@RequestContext it }
-
                 opplaeringspengerService.sendEksisterendeSøknad(søknad)
             }
         }

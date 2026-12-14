@@ -116,6 +116,13 @@ internal class PleiepengerLivetsSluttfaseService(
         val søknadEntitet = soknadService.hentSøknad(sendSøknad.soeknadId)
             ?: return ServerResponse.badRequest().buildAndAwait()
 
+        val søker = personService.finnPerson(søknadEntitet.søkerId)
+        if (!pepClient.harSendeInnTilgang(søker.norskIdent, PleiepengerLivetsSluttfaseRoutes.Urls.SendEksisterendeSøknad) ||
+            sendSøknad.norskIdent != søker.norskIdent
+        ) {
+            return ikkeTilgang()
+        }
+
         try {
             val søknad: PleiepengerLivetsSluttfaseSøknadDto =
                 objectMapper.convertValue(søknadEntitet.søknad!!)

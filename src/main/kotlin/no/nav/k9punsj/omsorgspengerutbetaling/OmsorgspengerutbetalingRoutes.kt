@@ -86,11 +86,6 @@ internal class OmsorgspengerutbetalingRoutes(
         POST("/api${Urls.SendEksisterendeSøknad}") { request ->
             RequestContext(currentCoroutineContext(), request) {
                 val sendSøknad = request.mapSendSøknad()
-                innlogget.harInnloggetBrukerTilgangTilÅSendeInn(
-                    fnr = sendSøknad.norskIdent,
-                    url = request.path()
-                )?.let { return@RequestContext it }
-
                 omsorgspengerutbetalingService.sendEksisterendeSøknad(sendSøknad)
             }
         }

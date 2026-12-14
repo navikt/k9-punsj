@@ -79,11 +79,6 @@ internal class OmsorgspengerKroniskSyktBarnRoutes(
         POST("/api${Urls.SendEksisterendeSøknad}") { request ->
             RequestContext(currentCoroutineContext(), request) {
                 val sendSøknad = request.mapSendSøknad()
-                innlogget.harInnloggetBrukerTilgangTilÅSendeInn(
-                    fnr = sendSøknad.norskIdent,
-                    url = Urls.SendEksisterendeSøknad
-                )?.let { return@RequestContext it }
-
                 omsorgspengerKroniskSyktBarnService.sendEksisterendeSøknad(sendSøknad)
             }
         }
