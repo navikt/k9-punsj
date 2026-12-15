@@ -68,11 +68,6 @@ internal class PleiepengerLivetsSluttfaseRoutes(
         POST("/api${Urls.SendEksisterendeSøknad}") { request ->
             RequestContext(currentCoroutineContext(), request) {
                 val sendSøknad = request.mapSendSøknad()
-                innlogget.harInnloggetBrukerTilgangTilÅSendeInn(
-                    fnr = sendSøknad.norskIdent,
-                    url = Urls.SendEksisterendeSøknad
-                )?.let { return@RequestContext it }
-
                 pleiepengerLivetsSluttfaseService.sendEksisterendeSøknad(sendSøknad)
             }
         }
@@ -82,6 +77,7 @@ internal class PleiepengerLivetsSluttfaseRoutes(
                 val opprettNySøknad = request.mapNySøknad()
                 innlogget.harInnloggetBrukerTilgangTilÅSendeInn(
                     fnr = opprettNySøknad.norskIdent,
+                    relaterte = listOf(opprettNySøknad.pleietrengendeIdent),
                     url = Urls.NySøknad
                 )?.let { return@RequestContext it }
 
@@ -92,13 +88,6 @@ internal class PleiepengerLivetsSluttfaseRoutes(
         POST("/api${Urls.ValiderSøknad}") { request ->
             RequestContext(currentCoroutineContext(), request) {
                 val soknadTilValidering = request.pleiepengerPlsSøknad()
-                soknadTilValidering.soekerId?.let { norskIdent ->
-                    innlogget.harInnloggetBrukerTilgangTilÅSendeInn(
-                        fnr = norskIdent,
-                        url = Urls.ValiderSøknad
-                    )?.let { return@RequestContext it }
-                }
-
                 pleiepengerLivetsSluttfaseService.validerSøknad(soknadTilValidering)
             }
         }

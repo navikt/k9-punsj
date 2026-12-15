@@ -74,11 +74,6 @@ internal class PleiepengerSyktBarnRoutes(
         POST("/api${Urls.SendEksisterendeSøknad}") { request ->
             RequestContext(currentCoroutineContext(), request) {
                 val søknad = request.mapSendSøknad()
-                innlogget.harInnloggetBrukerTilgangTilÅSendeInn(
-                    fnr = søknad.norskIdent,
-                    url = Urls.SendEksisterendeSøknad
-                )?.let { return@RequestContext it }
-
                 pleiepengerSyktBarnService.sendEksisterendeSøknad(søknad)
             }
         }
@@ -88,6 +83,7 @@ internal class PleiepengerSyktBarnRoutes(
                 val søknad = request.mapNySøknad()
                 innlogget.harInnloggetBrukerTilgangTilÅSendeInn(
                     fnr = søknad.norskIdent,
+                    relaterte = listOf(søknad.pleietrengendeIdent),
                     url = Urls.NySøknad
                 )?.let { return@RequestContext it }
 
@@ -98,13 +94,6 @@ internal class PleiepengerSyktBarnRoutes(
         POST("/api${Urls.ValiderSøknad}") { request ->
             RequestContext(currentCoroutineContext(), request) {
                 val søknad = request.mapPleiepengerSøknad()
-                søknad.soekerId?.let { norskIdent ->
-                    innlogget.harInnloggetBrukerTilgangTilÅSendeInn(
-                        fnr = norskIdent,
-                        url = Urls.ValiderSøknad
-                    )?.let { return@RequestContext it }
-                }
-
                 pleiepengerSyktBarnService.validerSøknad(søknad)
             }
         }

@@ -63,6 +63,7 @@ internal class OmsorgspengerMidlertidigAleneRoutes(
                 val opprettNySøknad = request.mapNySøknad()
                 innlogget.harInnloggetBrukerTilgangTilÅSendeInn(
                     fnr = opprettNySøknad.norskIdent,
+                    relaterte = opprettNySøknad.barn.map { it.norskIdent } + opprettNySøknad.annenPart,
                     url = Urls.NySøknad
                 )?.let { return@RequestContext it }
 
@@ -80,11 +81,6 @@ internal class OmsorgspengerMidlertidigAleneRoutes(
         POST("/api${Urls.SendEksisterendeSøknad}") { request ->
             RequestContext(currentCoroutineContext(), request) {
                 val sendSøknad = request.mapSendSøknad()
-                innlogget.harInnloggetBrukerTilgangTilÅSendeInn(
-                    fnr = sendSøknad.norskIdent,
-                    url = Urls.SendEksisterendeSøknad
-                )?.let { return@RequestContext it }
-
                 omsorgspengerMidlertidigAleneService.sendEksisterendeSøknad(sendSøknad)
             }
         }
@@ -92,13 +88,6 @@ internal class OmsorgspengerMidlertidigAleneRoutes(
         POST("/api${Urls.ValiderSøknad}") { request ->
             RequestContext(currentCoroutineContext(), request) {
                 val soknadTilValidering = request.omsorgspengerMidlertidigAleneSøknad()
-                soknadTilValidering.soekerId?.let { norskIdent ->
-                    innlogget.harInnloggetBrukerTilgangTilÅSendeInn(
-                        fnr = norskIdent,
-                        url = Urls.ValiderSøknad
-                    )?.let { return@RequestContext it }
-                }
-
                 omsorgspengerMidlertidigAleneService.validerSøknad(soknadTilValidering)
             }
         }

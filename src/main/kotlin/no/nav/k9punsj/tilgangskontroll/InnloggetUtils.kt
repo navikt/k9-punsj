@@ -16,7 +16,15 @@ class InnloggetUtils(
         fnr: String,
         url: String
     ): ServerResponse? {
-        val saksbehandlerHarTilgang = pepClient.harSendeInnTilgang(fnr, url)
+        return harInnloggetBrukerTilgangTilÅSendeInn(fnr, emptyList(), url)
+    }
+
+    internal suspend fun harInnloggetBrukerTilgangTilÅSendeInn(
+        fnr: String,
+        relaterte: Collection<String?>,
+        url: String
+    ): ServerResponse? {
+        val saksbehandlerHarTilgang = fnr.isNotBlank() && pepClient.harSendeInnTilgangTilPersoner(SøknadPersoner.alle(fnr, relaterte), url)
         if (!saksbehandlerHarTilgang) {
             return ServerResponse
                 .status(HttpStatus.FORBIDDEN)

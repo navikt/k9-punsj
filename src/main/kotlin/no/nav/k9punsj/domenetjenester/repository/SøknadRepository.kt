@@ -86,6 +86,39 @@ class SøknadRepository(private val dataSource: DataSource) {
         }
     }
 
+    suspend fun oppdaterUtkast(
+        forventetSøknad: SøknadEntitet,
+        oppdatertSøknad: SøknadEntitet
+    ): Boolean {
+        return using(sessionOf(dataSource)) {
+            it.transaction { tx ->
+                tx.run(
+                    queryOf(
+                        """
+                    update $SØKNAD_TABLE
+                    set soknad = :soknad :: jsonb,
+                    journalposter = :journalposter :: jsonb,
+                    endret_tid = now(),
+                    endret_av = :endret_av
+                    where soknad_id = :soknad_id
+                    and sendt_inn = false
+                    and soknad is not distinct from :forventet_soknad :: jsonb
+                    and journalposter is not distinct from :forventet_journalposter :: jsonb
+                    """,
+                        mapOf(
+                            "soknad_id" to UUID.fromString(oppdatertSøknad.søknadId),
+                            "soknad" to objectMapper().writeValueAsString(oppdatertSøknad.søknad),
+                            "journalposter" to objectMapper().writeValueAsString(oppdatertSøknad.journalposter),
+                            "endret_av" to objectMapper().writeValueAsString(oppdatertSøknad.endret_av),
+                            "forventet_soknad" to objectMapper().writeValueAsString(forventetSøknad.søknad),
+                            "forventet_journalposter" to objectMapper().writeValueAsString(forventetSøknad.journalposter)
+                        )
+                    ).asUpdate
+                ) > 0
+            }
+        }
+    }
+
     suspend fun hentSøknad(søknadId: String): SøknadEntitet? {
         return using(sessionOf(dataSource)) {
             it.transaction { tx ->

@@ -9,6 +9,7 @@ import no.nav.k9punsj.akjonspunkter.AksjonspunktService
 import no.nav.k9punsj.domenetjenester.MappeService
 import no.nav.k9punsj.domenetjenester.PersonService
 import no.nav.k9punsj.domenetjenester.SoknadService
+import no.nav.k9punsj.domenetjenester.UtkastEndretException
 import no.nav.k9punsj.felles.PunsjFagsakYtelseType
 import no.nav.k9punsj.felles.dto.JournalposterDto
 import no.nav.k9punsj.felles.dto.OpprettNySøknad
@@ -18,6 +19,12 @@ import no.nav.k9punsj.felles.dto.hentUtJournalposter
 import no.nav.k9punsj.journalpost.JournalpostService
 import no.nav.k9punsj.openapi.OasFeil
 import no.nav.k9punsj.tilgangskontroll.azuregraph.IAzureGraphService
+import no.nav.k9punsj.tilgangskontroll.abac.IPepClient
+import no.nav.k9punsj.tilgangskontroll.harSendeInnTilgangTilPersoner
+import no.nav.k9punsj.tilgangskontroll.harLesetilgangTilPersoner
+import no.nav.k9punsj.tilgangskontroll.SøknadPersoner
+import no.nav.k9punsj.felles.dto.SøknadEntitet
+import com.fasterxml.jackson.databind.JsonNode
 import no.nav.k9punsj.utils.ServerRequestUtils.søknadLocationUri
 import org.slf4j.LoggerFactory
 import org.springframework.http.HttpStatus
@@ -36,7 +43,8 @@ internal class OmsorgspengerKroniskSyktBarnService(
     private val journalpostService: JournalpostService,
     private val azureGraphService: IAzureGraphService,
     private val soknadService: SoknadService,
-    private val aksjonspunktService: AksjonspunktService
+    private val aksjonspunktService: AksjonspunktService,
+    private val pepClient: IPepClient
 ) {
 
     private val logger = LoggerFactory.getLogger(OmsorgspengerKroniskSyktBarnService::class.java)
@@ -68,11 +76,16 @@ internal class OmsorgspengerKroniskSyktBarnService(
     suspend fun henteSøknad(søknadId: String): ServerResponse {
         val søknad = soknadService.hentSøknad(søknadId)
             ?: return ServerResponse.notFound().buildAndAwait()
+        val søker = personService.finnPerson(søknad.søkerId)
+        val identer = SøknadPersoner.alle(søker.norskIdent, lagredeRelaterteIdenter(søknad))
+        if (!pepClient.harLesetilgangTilPersoner(identer, OmsorgspengerKroniskSyktBarnRoutes.Urls.HenteSøknad)) {
+            return ikkeTilgang()
+        }
 
         return ServerResponse
             .ok()
             .json()
-            .bodyValueAndAwait(søknad.tilOmsKSBvisning())
+            .bodyValueAndAwait(søknad.tilOmsKSBvisning().copy(soekerId = søker.norskIdent))
     }
 
     suspend fun nySøknad(request: ServerRequest, nySøknad: OpprettNySøknad): ServerResponse {
@@ -92,15 +105,26 @@ internal class OmsorgspengerKroniskSyktBarnService(
     }
 
     suspend fun oppdaterEksisterendeSøknad(søknad: OmsorgspengerKroniskSyktBarnSøknadDto): ServerResponse {
+        val søknadEntitet = soknadService.hentSøknad(søknad.soeknadId) ?: throw NullPointerException()
+        val søker = personService.finnPerson(søknadEntitet.søkerId)
+        val identer = SøknadPersoner.alle(søker.norskIdent, lagredeRelaterteIdenter(søknadEntitet), innsendteRelaterteIdenter(søknad))
+        if (!pepClient.harSendeInnTilgangTilPersoner(identer, OmsorgspengerKroniskSyktBarnRoutes.Urls.OppdaterEksisterendeSøknad)) {
+            return ikkeTilgang()
+        }
+        val søknadForSøker = søknad.copy(soekerId = søker.norskIdent)
         val saksbehandler = azureGraphService.hentIdentTilInnloggetBruker()
 
-        val søknadEntitet = mappeService.utfyllendeInnsendingOmsKSB(
-            omsorgspengerKroniskSyktBarnSøknadDto = søknad,
-            saksbehandler = saksbehandler
-        ) ?: return ServerResponse.badRequest().buildAndAwait()
+        val oppdatert = try {
+            mappeService.utfyllendeInnsendingOmsKSB(
+                søknadEntitet = søknadEntitet,
+                omsorgspengerKroniskSyktBarnSøknadDto = søknadForSøker,
+                saksbehandler = saksbehandler
+            )
+        } catch (error: UtkastEndretException) {
+            throw utkastEndretErrorResponseException(error)
+        } ?: return ServerResponse.badRequest().buildAndAwait()
 
-        val (entitet, _) = søknadEntitet
-        val søker = personService.finnPerson(personId = entitet.søkerId)
+        val (entitet, _) = oppdatert
         journalpostService.settKildeHvisIkkeFinnesFraFør(
             journalposter = hentUtJournalposter(entitet),
             aktørId = søker.aktørId
@@ -108,12 +132,20 @@ internal class OmsorgspengerKroniskSyktBarnService(
         return ServerResponse
             .ok()
             .json()
-            .bodyValueAndAwait(søknad)
+            .bodyValueAndAwait(søknadForSøker)
     }
 
     suspend fun sendEksisterendeSøknad(sendSøknad: SendSøknad): ServerResponse {
         val søknadEntitet = soknadService.hentSøknad(sendSøknad.soeknadId)
             ?: return ServerResponse.badRequest().buildAndAwait()
+
+        val søker = personService.finnPerson(søknadEntitet.søkerId)
+        val identer = SøknadPersoner.alle(søker.norskIdent, lagredeRelaterteIdenter(søknadEntitet))
+        if (!pepClient.harSendeInnTilgangTilPersoner(identer, OmsorgspengerKroniskSyktBarnRoutes.Urls.SendEksisterendeSøknad) ||
+            !SøknadPersoner.sammeSøkerVedInnsending(søker.norskIdent, sendSøknad, søknadEntitet)
+        ) {
+            return ikkeTilgang()
+        }
 
         try {
             val søknad: OmsorgspengerKroniskSyktBarnSøknadDto =
@@ -196,6 +228,12 @@ internal class OmsorgspengerKroniskSyktBarnService(
             ?: return ServerResponse
                 .badRequest()
                 .buildAndAwait()
+        val søker = personService.finnPerson(søknadEntitet.søkerId)
+        val identer = SøknadPersoner.alle(søker.norskIdent, lagredeRelaterteIdenter(søknadEntitet), innsendteRelaterteIdenter(soknadTilValidering))
+        if (!pepClient.harSendeInnTilgangTilPersoner(identer, OmsorgspengerKroniskSyktBarnRoutes.Urls.ValiderSøknad)) {
+            return ikkeTilgang()
+        }
+        val søknadForSøker = soknadTilValidering.copy(soekerId = søker.norskIdent)
 
         val journalPoster = søknadEntitet.journalposter!!
         val journalposterDto: JournalposterDto = objectMapper.convertValue(journalPoster)
@@ -206,7 +244,7 @@ internal class OmsorgspengerKroniskSyktBarnService(
             mapTilEksternFormat = MapOmsKSBTilK9Format(
                 søknadId = soknadTilValidering.soeknadId,
                 journalpostIder = journalposterDto.journalposter,
-                dto = soknadTilValidering
+                dto = søknadForSøker
             ).søknadOgFeil()
         } catch (e: Exception) {
             return ServerResponse
@@ -227,16 +265,38 @@ internal class OmsorgspengerKroniskSyktBarnService(
             return ServerResponse
                 .status(HttpStatus.BAD_REQUEST)
                 .json()
-                .bodyValueAndAwait(SøknadFeil(soknadTilValidering.soeknadId, feil))
+                .bodyValueAndAwait(SøknadFeil(søknadForSøker.soeknadId, feil))
         }
         val saksbehandler = azureGraphService.hentIdentTilInnloggetBruker()
-        mappeService.utfyllendeInnsendingOmsKSB(
-            omsorgspengerKroniskSyktBarnSøknadDto = soknadTilValidering,
-            saksbehandler = saksbehandler
-        )
+        try {
+            mappeService.utfyllendeInnsendingOmsKSB(
+                søknadEntitet = søknadEntitet,
+                omsorgspengerKroniskSyktBarnSøknadDto = søknadForSøker,
+                saksbehandler = saksbehandler
+            )
+        } catch (error: UtkastEndretException) {
+            throw utkastEndretErrorResponseException(error)
+        }
         return ServerResponse
             .status(HttpStatus.ACCEPTED)
             .json()
             .bodyValueAndAwait(søknad)
     }
+
+    private fun lagredeRelaterteIdenter(søknad: SøknadEntitet): List<String> =
+        SøknadPersoner.identer(søknad.søknad?.let { objectMapper.valueToTree<JsonNode>(it) }, "barn")
+
+    private fun innsendteRelaterteIdenter(søknad: Any): List<String> =
+        SøknadPersoner.identer(objectMapper.valueToTree<JsonNode>(søknad), "barn")
+
+    private suspend fun ikkeTilgang(): ServerResponse =
+        ServerResponse.status(HttpStatus.FORBIDDEN).json()
+            .bodyValueAndAwait("Du har ikke lov til og sende på denne personen")
+
+    private fun utkastEndretErrorResponseException(cause: Throwable) =
+        org.springframework.web.ErrorResponseException(
+            HttpStatus.CONFLICT,
+            org.springframework.http.ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, "Søknaden ble endret. Hent søknaden på nytt."),
+            cause
+        )
 }

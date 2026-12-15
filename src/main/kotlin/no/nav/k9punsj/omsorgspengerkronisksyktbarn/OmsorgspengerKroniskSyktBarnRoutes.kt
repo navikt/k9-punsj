@@ -62,6 +62,7 @@ internal class OmsorgspengerKroniskSyktBarnRoutes(
                 val nySøknad = request.mapNySøknad()
                 innlogget.harInnloggetBrukerTilgangTilÅSendeInn(
                     fnr = nySøknad.norskIdent,
+                    relaterte = listOf(nySøknad.pleietrengendeIdent),
                     url = Urls.NySøknad
                 )?.let { return@RequestContext it }
 
@@ -79,11 +80,6 @@ internal class OmsorgspengerKroniskSyktBarnRoutes(
         POST("/api${Urls.SendEksisterendeSøknad}") { request ->
             RequestContext(currentCoroutineContext(), request) {
                 val sendSøknad = request.mapSendSøknad()
-                innlogget.harInnloggetBrukerTilgangTilÅSendeInn(
-                    fnr = sendSøknad.norskIdent,
-                    url = Urls.SendEksisterendeSøknad
-                )?.let { return@RequestContext it }
-
                 omsorgspengerKroniskSyktBarnService.sendEksisterendeSøknad(sendSøknad)
             }
         }
@@ -91,13 +87,6 @@ internal class OmsorgspengerKroniskSyktBarnRoutes(
         POST("/api${Urls.ValiderSøknad}") { request ->
             RequestContext(currentCoroutineContext(), request) {
                 val soknadTilValidering = request.omsorgspengerKroniskSyktBarnSøknad()
-                soknadTilValidering.soekerId?.let { norskIdent ->
-                    innlogget.harInnloggetBrukerTilgangTilÅSendeInn(
-                        fnr = norskIdent,
-                        url = Urls.ValiderSøknad
-                    )?.let { return@RequestContext it }
-                }
-
                 omsorgspengerKroniskSyktBarnService.validerSøknad(soknadTilValidering)
             }
         }
