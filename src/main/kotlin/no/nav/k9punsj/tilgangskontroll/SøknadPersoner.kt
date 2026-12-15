@@ -1,9 +1,14 @@
 package no.nav.k9punsj.tilgangskontroll
 
 import com.fasterxml.jackson.databind.JsonNode
+import no.nav.k9punsj.felles.dto.SendSøknad
+import no.nav.k9punsj.felles.dto.SøknadEntitet
 import no.nav.k9punsj.tilgangskontroll.abac.IPepClient
 
 internal object SøknadPersoner {
+
+    fun sammeSøkerVedInnsending(lagretIdent: String, innsending: SendSøknad, utkast: SøknadEntitet): Boolean =
+        innsending.norskIdent == lagretIdent && utkast.søknad?.get("soekerId") == lagretIdent
 
     fun identer(søknad: JsonNode?, vararg felter: String): List<String> {
         if (søknad == null || søknad.isNull || søknad.isMissingNode) return emptyList()

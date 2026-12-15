@@ -143,6 +143,32 @@ internal class SendSoknadTilgangTest : AbstractContainerBaseTest() {
             coVerify { k9SakService wasNot Called }
         }
 
+    @Test
+    fun `Utkast med avvikende eller manglende søker i lagret JSON avvises på alle åtte ruter`(): Unit =
+        runBlocking {
+            sendCases().forEach { mal ->
+                cleanUpDB()
+                val case = mal.copy(søknadId = mal.opprett())
+                fyllUtSøknad(case)
+                val utkast = soknadRepository.hentSøknad(case.søknadId)!!
+                for (ident in listOf(annenPerson, null)) {
+                    val innhold = utkast.søknad!!.toMutableMap()
+                    if (ident == null) {
+                        innhold.remove("soekerId")
+                    } else {
+                        innhold["soekerId"] = ident
+                    }
+                    soknadRepository.oppdaterSøknad(utkast.copy(søknad = innhold))
+                    val før = soknadRepository.hentSøknad(case.søknadId)!!
+
+                    assertForbudt(case, SendSøknad(lagretSøker, case.søknadId))
+
+                    assertUendret(case, før)
+                }
+            }
+            coVerify { k9SakService wasNot Called }
+        }
+
     private fun stubSendInnTilgang(tilgang: Boolean) {
         coEvery { pepClient.harSendeInnTilgang(any<String>(), any()) } returns tilgang
         coEvery { pepClient.harSendeInnTilgang(any<List<String>>(), any(), any()) } returns tilgang

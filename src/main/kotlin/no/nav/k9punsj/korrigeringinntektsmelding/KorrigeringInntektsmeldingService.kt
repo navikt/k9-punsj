@@ -1,5 +1,6 @@
 package no.nav.k9punsj.korrigeringinntektsmelding
 
+import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.module.kotlin.convertValue
 import no.nav.k9.kodeverk.dokument.Brevkode
@@ -15,6 +16,7 @@ import no.nav.k9punsj.felles.dto.JournalposterDto
 import no.nav.k9punsj.felles.dto.MatchFagsakMedPeriode
 import no.nav.k9punsj.felles.dto.OpprettNySøknad
 import no.nav.k9punsj.felles.dto.SendSøknad
+import no.nav.k9punsj.felles.dto.SøknadEntitet
 import no.nav.k9punsj.felles.dto.SøknadFeil
 import no.nav.k9punsj.felles.dto.hentUtJournalposter
 import no.nav.k9punsj.integrasjoner.k9sak.K9SakService
@@ -22,8 +24,11 @@ import no.nav.k9punsj.journalpost.JournalpostService
 import no.nav.k9punsj.omsorgspengerutbetaling.SvarOmsUtDto
 import no.nav.k9punsj.omsorgspengerutbetaling.tilOmsUtVisning
 import no.nav.k9punsj.omsorgspengerutbetaling.tilOmsUtvisning
-import no.nav.k9punsj.tilgangskontroll.azuregraph.IAzureGraphService
+import no.nav.k9punsj.tilgangskontroll.SøknadPersoner
 import no.nav.k9punsj.tilgangskontroll.abac.IPepClient
+import no.nav.k9punsj.tilgangskontroll.azuregraph.IAzureGraphService
+import no.nav.k9punsj.tilgangskontroll.harLesetilgangTilPersoner
+import no.nav.k9punsj.tilgangskontroll.harSendeInnTilgangTilPersoner
 import no.nav.k9punsj.utils.ServerRequestUtils.søknadLocationUri
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
@@ -75,7 +80,8 @@ internal class KorrigeringInntektsmeldingService(
                 .buildAndAwait()
         } else {
             val søker = personService.finnPerson(søknad.søkerId)
-            if (!pepClient.harLesetilgang(søker.norskIdent, KorrigeringInntektsmeldingRoutes.Urls.HenteSøknad)) {
+            val identer = SøknadPersoner.alle(søker.norskIdent, lagredeRelaterteIdenter(søknad))
+            if (!pepClient.harLesetilgangTilPersoner(identer, KorrigeringInntektsmeldingRoutes.Urls.HenteSøknad)) {
                 return ikkeTilgang()
             }
             ServerResponse
@@ -101,7 +107,8 @@ internal class KorrigeringInntektsmeldingService(
     internal suspend fun oppdaterEksisterendeSøknad(søknad: KorrigeringInntektsmeldingDto): ServerResponse {
         val søknadEntitet = soknadService.hentSøknad(søknad.soeknadId) ?: throw NullPointerException()
         val søker = personService.finnPerson(søknadEntitet.søkerId)
-        if (!pepClient.harSendeInnTilgang(søker.norskIdent, KorrigeringInntektsmeldingRoutes.Urls.OppdaterEksisterendeSøknad)) {
+        val identer = SøknadPersoner.alle(søker.norskIdent, lagredeRelaterteIdenter(søknadEntitet))
+        if (!pepClient.harSendeInnTilgangTilPersoner(identer, KorrigeringInntektsmeldingRoutes.Urls.OppdaterEksisterendeSøknad)) {
             return ikkeTilgang()
         }
         val søknadForSøker = søknad.copy(soekerId = søker.norskIdent)
@@ -133,8 +140,9 @@ internal class KorrigeringInntektsmeldingService(
             ?: return ServerResponse.badRequest().buildAndAwait()
 
         val søker = personService.finnPerson(søknadEntitet.søkerId)
-        if (!pepClient.harSendeInnTilgang(søker.norskIdent, KorrigeringInntektsmeldingRoutes.Urls.SendEksisterendeSøknad) ||
-            sendSøknad.norskIdent != søker.norskIdent
+        val identer = SøknadPersoner.alle(søker.norskIdent, lagredeRelaterteIdenter(søknadEntitet))
+        if (!pepClient.harSendeInnTilgangTilPersoner(identer, KorrigeringInntektsmeldingRoutes.Urls.SendEksisterendeSøknad) ||
+            !SøknadPersoner.sammeSøkerVedInnsending(søker.norskIdent, sendSøknad, søknadEntitet)
         ) {
             return ikkeTilgang()
         }
@@ -209,7 +217,8 @@ internal class KorrigeringInntektsmeldingService(
                 .badRequest()
                 .buildAndAwait()
         val søker = personService.finnPerson(søknadEntitet.søkerId)
-        if (!pepClient.harSendeInnTilgang(søker.norskIdent, KorrigeringInntektsmeldingRoutes.Urls.ValiderSøknad)) {
+        val identer = SøknadPersoner.alle(søker.norskIdent, lagredeRelaterteIdenter(søknadEntitet))
+        if (!pepClient.harSendeInnTilgangTilPersoner(identer, KorrigeringInntektsmeldingRoutes.Urls.ValiderSøknad)) {
             return ikkeTilgang()
         }
         val søknadForSøker = soknadTilValidering.copy(soekerId = søker.norskIdent)
@@ -253,6 +262,10 @@ internal class KorrigeringInntektsmeldingService(
             .json()
             .bodyValueAndAwait(søknad)
     }
+
+    // Korrigering og utbetaling deler lagring. Et lagret utkast kan derfor inneholde barn.
+    private fun lagredeRelaterteIdenter(søknad: SøknadEntitet): List<String> =
+        SøknadPersoner.identer(søknad.søknad?.let { objectMapper.valueToTree<JsonNode>(it) }, "barn")
 
     private suspend fun ikkeTilgang(): ServerResponse =
         ServerResponse.status(HttpStatus.FORBIDDEN).json()

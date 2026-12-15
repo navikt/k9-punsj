@@ -128,7 +128,7 @@ internal class OpplaeringspengerService(
         val søker = personService.finnPerson(søknadEntitet.søkerId)
         val identer = SøknadPersoner.alle(søker.norskIdent, lagredeRelaterteIdenter(søknadEntitet))
         if (!pepClient.harSendeInnTilgangTilPersoner(identer, OpplaeringspengerRoutes.Urls.SendEksisterendeSøknad) ||
-            sendSøknad.norskIdent != søker.norskIdent
+            !SøknadPersoner.sammeSøkerVedInnsending(søker.norskIdent, sendSøknad, søknadEntitet)
         ) {
             return ikkeTilgang()
         }
