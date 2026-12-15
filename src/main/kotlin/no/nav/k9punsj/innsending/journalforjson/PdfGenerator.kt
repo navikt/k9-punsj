@@ -23,11 +23,11 @@ internal object PdfGenerator {
         PdfRendererBuilder()
             .usePdfAConformance(PdfRendererBuilder.PdfAConformance.PDFA_2_U)
             .useFont({ ByteArrayInputStream(REGULAR_FONT) }, "Source Sans Pro",
-                400, BaseRendererBuilder.FontStyle.NORMAL, false)
+                400, BaseRendererBuilder.FontStyle.NORMAL, true)
             .useFont({ ByteArrayInputStream(BOLD_FONT) }, "Source Sans Pro",
-                700, BaseRendererBuilder.FontStyle.NORMAL, false)
+                700, BaseRendererBuilder.FontStyle.NORMAL, true)
             .useFont({ ByteArrayInputStream(ITALIC_FONT) }, "Source Sans Pro",
-                400, BaseRendererBuilder.FontStyle.ITALIC, false)
+                400, BaseRendererBuilder.FontStyle.ITALIC, true)
             .withHtmlContent(html, null)
             .useColorProfile(colorProfile)
             .toStream(this)
