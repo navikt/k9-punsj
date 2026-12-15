@@ -133,7 +133,7 @@ internal class KorrigeringInntektsmeldingService(
             ?: return ServerResponse.badRequest().buildAndAwait()
 
         val søker = personService.finnPerson(søknadEntitet.søkerId)
-        if (!pepClient.harSendeInnTilgang(søker.norskIdent, "/api${KorrigeringInntektsmeldingRoutes.Urls.SendEksisterendeSøknad}") ||
+        if (!pepClient.harSendeInnTilgang(søker.norskIdent, KorrigeringInntektsmeldingRoutes.Urls.SendEksisterendeSøknad) ||
             sendSøknad.norskIdent != søker.norskIdent
         ) {
             return ikkeTilgang()

@@ -85,7 +85,7 @@ internal class SendSoknadTilgangTest : AbstractContainerBaseTest() {
                     .expectStatus().isAccepted
 
                 assertThat(soknadRepository.hentSøknad(case.søknadId)!!.sendtInn).describedAs(case.navn).isTrue
-                verifiserInnsendingstilgang(case.etterUtfylling, case.pepUrl)
+                verifiserInnsendingstilgang(case.etterUtfylling, case.sendPath)
             }
         }
 
@@ -101,7 +101,7 @@ internal class SendSoknadTilgangTest : AbstractContainerBaseTest() {
                 assertForbudt(case, SendSøknad(lagretSøker, case.søknadId))
 
                 assertUendret(case, før)
-                verifiserInnsendingstilgang(case.opprettet, case.pepUrl)
+                verifiserInnsendingstilgang(case.opprettet, case.sendPath)
             }
             coVerify { k9SakService wasNot Called }
         }
@@ -117,7 +117,7 @@ internal class SendSoknadTilgangTest : AbstractContainerBaseTest() {
                 assertForbudt(case, SendSøknad(annenPerson, case.søknadId))
 
                 assertUendret(case, før)
-                verifiserInnsendingstilgang(case.opprettet, case.pepUrl)
+                verifiserInnsendingstilgang(case.opprettet, case.sendPath)
             }
             coVerify(exactly = 0) { pepClient.harSendeInnTilgang(annenPerson, any()) }
             coVerify { k9SakService wasNot Called }
@@ -218,7 +218,6 @@ internal class SendSoknadTilgangTest : AbstractContainerBaseTest() {
             SendCase(
                 "PSB",
                 PleiepengerSyktBarnRoutes.Urls.SendEksisterendeSøknad,
-                PleiepengerSyktBarnRoutes.Urls.SendEksisterendeSøknad,
                 PleiepengerSyktBarnRoutes.Urls.OppdaterEksisterendeSøknad,
                 { LesFraFilUtil.søknadFraFrontend() },
                 { mappeService.førsteInnsendingPsb(nySøknad).søknadId },
@@ -227,7 +226,6 @@ internal class SendSoknadTilgangTest : AbstractContainerBaseTest() {
             ),
             SendCase(
                 "PLS",
-                PleiepengerLivetsSluttfaseRoutes.Urls.SendEksisterendeSøknad,
                 PleiepengerLivetsSluttfaseRoutes.Urls.SendEksisterendeSøknad,
                 PleiepengerLivetsSluttfaseRoutes.Urls.OppdaterEksisterendeSøknad,
                 { LesFraFilUtil.søknadFraFrontendPls() },
@@ -238,7 +236,6 @@ internal class SendSoknadTilgangTest : AbstractContainerBaseTest() {
             SendCase(
                 "OLP",
                 OpplaeringspengerRoutes.Urls.SendEksisterendeSøknad,
-                OpplaeringspengerRoutes.Urls.SendEksisterendeSøknad,
                 OpplaeringspengerRoutes.Urls.OppdaterEksisterendeSøknad,
                 { olpFixture() },
                 { mappeService.førsteInnsendingOlp(nySøknad).søknadId },
@@ -248,7 +245,6 @@ internal class SendSoknadTilgangTest : AbstractContainerBaseTest() {
             SendCase(
                 "Korrigering av inntektsmelding",
                 KorrigeringInntektsmeldingRoutes.Urls.SendEksisterendeSøknad,
-                "/api${KorrigeringInntektsmeldingRoutes.Urls.SendEksisterendeSøknad}",
                 KorrigeringInntektsmeldingRoutes.Urls.OppdaterEksisterendeSøknad,
                 { LesFraFilUtil.søknadFraFrontendOms() },
                 { mappeService.førsteInnsendingKorrigeringIm(nySøknad).søknadId },
@@ -258,7 +254,6 @@ internal class SendSoknadTilgangTest : AbstractContainerBaseTest() {
             SendCase(
                 "Omsorgspenger utbetaling",
                 OmsorgspengerutbetalingRoutes.Urls.SendEksisterendeSøknad,
-                "/api${OmsorgspengerutbetalingRoutes.Urls.SendEksisterendeSøknad}",
                 OmsorgspengerutbetalingRoutes.Urls.OppdaterEksisterendeSøknad,
                 { LesFraFilUtil.søknadFraFrontendOmsUt() },
                 { mappeService.førsteInnsendingOmsorgspengerutbetaling(nySøknad).søknadId },
@@ -267,7 +262,6 @@ internal class SendSoknadTilgangTest : AbstractContainerBaseTest() {
             ),
             SendCase(
                 "Omsorgspenger kronisk sykt barn",
-                OmsorgspengerKroniskSyktBarnRoutes.Urls.SendEksisterendeSøknad,
                 OmsorgspengerKroniskSyktBarnRoutes.Urls.SendEksisterendeSøknad,
                 OmsorgspengerKroniskSyktBarnRoutes.Urls.OppdaterEksisterendeSøknad,
                 { LesFraFilUtil.søknadFraFrontendOmsKSB() },
@@ -278,7 +272,6 @@ internal class SendSoknadTilgangTest : AbstractContainerBaseTest() {
             SendCase(
                 "Omsorgspenger midlertidig alene",
                 OmsorgspengerMidlertidigAleneRoutes.Urls.SendEksisterendeSøknad,
-                OmsorgspengerMidlertidigAleneRoutes.Urls.SendEksisterendeSøknad,
                 OmsorgspengerMidlertidigAleneRoutes.Urls.OppdaterEksisterendeSøknad,
                 { LesFraFilUtil.søknadFraFrontendOmsMA() },
                 { mappeService.førsteInnsendingOmsMA(midlertidigAlene).søknadId },
@@ -287,7 +280,6 @@ internal class SendSoknadTilgangTest : AbstractContainerBaseTest() {
             ),
             SendCase(
                 "Omsorgspenger alene om omsorgen",
-                OmsorgspengerAleneOmsorgRoutes.Urls.SendEksisterendeSøknad,
                 OmsorgspengerAleneOmsorgRoutes.Urls.SendEksisterendeSøknad,
                 OmsorgspengerAleneOmsorgRoutes.Urls.OppdaterEksisterendeSøknad,
                 { LesFraFilUtil.søknadFraFrontendOmsAO() },
@@ -312,7 +304,6 @@ internal class SendSoknadTilgangTest : AbstractContainerBaseTest() {
     private data class SendCase(
         val navn: String,
         val sendPath: String,
-        val pepUrl: String,
         val oppdaterPath: String,
         val fixture: () -> MutableMap<String, Any?>,
         val opprett: suspend () -> String,

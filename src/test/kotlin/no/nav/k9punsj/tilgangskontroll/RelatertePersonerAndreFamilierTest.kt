@@ -104,7 +104,7 @@ internal class RelatertePersonerAndreFamilierTest : AbstractContainerBaseTest() 
                     coVerify { k9SakService wasNot Called }
                     val identer = listOf(søker) + familie.relaterte
                     coVerify(exactly = 1) { pepClient.harLesetilgang(identer, identer, familie.lesPath) }
-                    coVerify(exactly = 1) { pepClient.harSendeInnTilgang(identer, identer, familie.sendPepUrl) }
+                    coVerify(exactly = 1) { pepClient.harSendeInnTilgang(identer, identer, familie.sendPath) }
                 }
             }
         }
@@ -323,8 +323,7 @@ internal class RelatertePersonerAndreFamilierTest : AbstractContainerBaseTest() 
                 { LesFraFilUtil.søknadFraFrontendOmsUt() },
                 { mappeService.førsteInnsendingOmsorgspengerutbetaling(nySøknad).søknadId },
                 listOf(barn),
-                listOf(barn),
-                "/api${OmsorgspengerutbetalingRoutes.Urls.SendEksisterendeSøknad}"
+                listOf(barn)
             )
         )
     }
@@ -338,7 +337,6 @@ internal class RelatertePersonerAndreFamilierTest : AbstractContainerBaseTest() 
         val fixture: () -> MutableMap<String, Any?>,
         val opprett: suspend () -> String,
         val relaterte: List<String>,
-        val nektede: List<String>,
-        val sendPepUrl: String = sendPath
+        val nektede: List<String>
     )
 }
